@@ -305,6 +305,11 @@ fn demo_values()
     println(a.intersect(b), a.union(b), a.difference(b))    // {3, 4} {1, 2, 3, 4, 5} {1, 2}
 }
 
+fn function(ref a: int) -> int
+{
+    return ^a
+}
+
 fn main()
 {
     demo_code_blocks()

@@ -26,8 +26,9 @@ namespace foo
     {
         switch (op)
         {
-            case UnaryOp::Neg: return "-";
-            case UnaryOp::Not: return "!";
+            case UnaryOp::Neg:      return "-";
+            case UnaryOp::Not:      return "!";
+            case UnaryOp::Copy:     return "^";
         }
         return "?";
     }
@@ -42,6 +43,10 @@ namespace foo
             case BinaryOp::Div:         return "/";
             case BinaryOp::Mod:         return "%";
             case BinaryOp::Eq:          return "==";
+
+            case BinaryOp::Identical:       return "===";
+            case BinaryOp::NotIdentical:    return "!==";
+
             case BinaryOp::NotEq:       return "!=";
             case BinaryOp::Less:        return "<";
             case BinaryOp::LessEq:      return "<=";

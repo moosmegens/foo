@@ -144,13 +144,13 @@ namespace foo::ast
 
     enum class UnaryOp
     {
-        Neg, Not
+        Neg, Not, Copy
     };
 
     enum class BinaryOp
     {
         Add, Sub, Mul, Div, Mod,
-        Eq, NotEq, Less, LessEq, Greater, GreaterEq,
+        Eq, NotEq, Less, LessEq, Greater, GreaterEq, Identical, NotIdentical,
         And, Or,
         Range, RangeInclusive,
         Assign
