@@ -324,6 +324,14 @@ struct a
     string: string
 }
 
+code int
+{
+    fn method(ref self)
+    {
+        self = -1
+    }
+}
+
 fn fna(s: a)
 {
     s = #a{string = "67"}
@@ -344,5 +352,6 @@ fn main()
     println(b())
     println(b())
     println(a)
+    a.method()
     println(s)
 }
