@@ -6,8 +6,9 @@
 #include <iostream>
 #include <utility>
 
+#include <foo/heap.hpp>
 #include <foo/natives.hpp>
-#include <foo/debug/debug_out.hpp>
+
 
 
 namespace foo
@@ -30,6 +31,7 @@ namespace foo
 
         using ValueResult = Result<ValueRef, RuntimeError>;
         using FlowResult = Result<Flow, RuntimeError>;
+        using PlaceResult = Result<ValueRef*, RuntimeError>;
         using OpResult = Result<ValueRef, std::string>;
 
         OpResult int_op(BinaryOp op, int64_t a, int64_t b)
@@ -75,20 +77,11 @@ namespace foo
         {
             switch (op)
             {
-            case BinaryOp::Add:
-                return make_float(a + b);
-
-            case BinaryOp::Sub:
-                return make_float(a - b);
-
-            case BinaryOp::Mul:
-                return make_float(a * b);
-
-            case BinaryOp::Div:
-                return make_float(a / b);
-
-            case BinaryOp::Mod:
-                return make_float(std::fmod(a, b));
+            case BinaryOp::Add: return make_float(a + b);
+            case BinaryOp::Sub: return make_float(a - b);
+            case BinaryOp::Mul: return make_float(a * b);
+            case BinaryOp::Div: return make_float(a / b);
+            case BinaryOp::Mod: return make_float(std::fmod(a, b));
 
             default:
                 return std::unexpected(std::string("internal float_op: bad op"));
@@ -106,28 +99,26 @@ namespace foo
             return std::nullopt;
         }
 
-        ValueRef array_concat(const Array& a, const Array& b)
+        ValueRef array_concat(Heap& heap, const Array& a, const Array& b)
         {
             Array result;
             result.items.reserve(a.items.size() + b.items.size());
+            result.items.insert(result.items.end(), a.items.begin(), a.items.end());
+            result.items.insert(result.items.end(), b.items.begin(), b.items.end());
 
-            for (const auto& x : a.items) result.items.push_back(copy(x));
-            for (const auto& x : b.items) result.items.push_back(copy(x));
-
-            return make_value(std::move(result));
+            return heap.create(std::move(result));
         }
 
-        ValueRef set_union(const Set& a, const Set& b)
+        ValueRef set_union(Heap& heap, const Set& a, const Set& b)
         {
             Set result;
+            result.items.insert(a.items.begin(), a.items.end());
+            result.items.insert(b.items.begin(), b.items.end());
 
-            for (const auto& x : a.items) result.items.insert(copy(x));
-            for (const auto& x : b.items) result.items.insert(copy(x));
-
-            return make_value(std::move(result));
+            return heap.create(std::move(result));
         }
 
-        OpResult arithmetic(BinaryOp op, const Value& l, const Value& r)
+        OpResult arithmetic(Heap& heap, BinaryOp op, const Value& l, const Value& r)
         {
             if (const auto* a = std::get_if<int64_t>(&l.v))
                 if (const auto* b = std::get_if<int64_t>(&r.v))
@@ -145,14 +136,11 @@ namespace foo
 
                 if (const auto* a = std::get_if<Array>(&l.v))
                     if (const auto* b = std::get_if<Array>(&r.v))
-                    {
-                        return array_concat(*a, *b);
-                    }
+                        return array_concat(heap, *a, *b);
 
                 if (const auto* a = std::get_if<Set>(&l.v))
                     if (const auto* b = std::get_if<Set>(&r.v))
-                        return set_union(*a, *b);
-
+                        return set_union(heap, *a, *b);
             }
 
             return std::unexpected(std::string("internal arithmetic: bad op"));
@@ -162,23 +150,12 @@ namespace foo
         {
             switch (op)
             {
-            case BinaryOp::Eq:
-                return make_bool(a == b);
-
-            case BinaryOp::NotEq:
-                return make_bool(a != b);
-
-            case BinaryOp::Less:
-                return make_bool(a < b);
-
-            case BinaryOp::LessEq:
-                return make_bool(a <= b);
-
-            case BinaryOp::Greater:
-                return make_bool(a > b);
-
-            case BinaryOp::GreaterEq:
-                return make_bool(a >= b);
+            case BinaryOp::Eq:        return make_bool(a == b);
+            case BinaryOp::NotEq:     return make_bool(a != b);
+            case BinaryOp::Less:      return make_bool(a < b);
+            case BinaryOp::LessEq:    return make_bool(a <= b);
+            case BinaryOp::Greater:   return make_bool(a > b);
+            case BinaryOp::GreaterEq: return make_bool(a >= b);
 
             default:
                 return std::unexpected(std::string("internal float_comparison: bad cmp"));
@@ -198,38 +175,53 @@ namespace foo
 
             switch (op)
             {
-            case BinaryOp::Eq:
-                return make_bool(c == 0);
-
-            case BinaryOp::NotEq:
-                return make_bool(c != 0);
-
-            case BinaryOp::Less:
-                return make_bool(c < 0);
-
-            case BinaryOp::LessEq:
-                return make_bool(c <= 0);
-
-            case BinaryOp::Greater:
-                return make_bool(c > 0);
-
-            case BinaryOp::GreaterEq:
-                return make_bool(c >= 0);
+            case BinaryOp::Eq:        return make_bool(c == 0);
+            case BinaryOp::NotEq:     return make_bool(c != 0);
+            case BinaryOp::Less:      return make_bool(c < 0);
+            case BinaryOp::LessEq:    return make_bool(c <= 0);
+            case BinaryOp::Greater:   return make_bool(c > 0);
+            case BinaryOp::GreaterEq: return make_bool(c >= 0);
 
             default:
                 return std::unexpected(std::string("internal comparison: bad cmp op"));
             }
         }
 
+        const Value& through_boxes(const Value& v)
+        {
+            const auto* boxed = std::get_if<Boxed>(&v.v);
+            return boxed ? through_boxes(*boxed->v) : v;
+        }
+
+        bool identical(const Value& a, const Value& b)
+        {
+            const Value& x = through_boxes(a);
+            const Value& y = through_boxes(b);
+
+            if (&x == &y)
+                return true;
+
+            if (const auto* nx = std::get_if<Rc<Native>>(&x.v))
+                if (const auto* ny = std::get_if<Rc<Native>>(&y.v))
+                    return nx->get() == ny->get();
+
+            if (is_container(x.v) || is_container(y.v))
+                return false;
+
+            const auto equal = comparison(BinaryOp::Eq, x, y);
+            return equal && as_bool(*equal);
+        }
+
         struct Frame
         {
             std::vector<ValueRef> slots;
+
+            const std::vector<bool>* boxed = nullptr;
 
             int file_index = -1;
 
             TypeId ret = BaseTypes::Void;
 
-            // lambdas only
             Rc<std::vector<ValueRef>> captures;
         };
 
@@ -247,18 +239,6 @@ namespace foo
                 throw std::runtime_error(std::format("internal: unresolved {}", what));
 
             return it->second;
-        }
-
-        int64_t range_length(const Range& r)
-        {
-            const int64_t lo = as_int(r.lo);
-            const int64_t hi = as_int(r.hi);
-
-            if (r.inclusive ? lo > hi : lo >= hi)
-                return 0;
-
-            return static_cast<int64_t>(static_cast<uint64_t>(hi) - static_cast<uint64_t>(lo))
-                 + (r.inclusive ? 1 : 0);
         }
 
         std::optional<size_t> index_in(int64_t i, size_t size)
@@ -293,7 +273,6 @@ namespace foo
         Runner(Runtime& rt, RuntimeInput input)
             : _rt(rt), _input(std::move(input))
         {
-
         }
 
         std::optional<FunctionId> find_function(std::string_view name) const
@@ -312,6 +291,10 @@ namespace foo
         {
             return _input;
         }
+
+        Heap& heap() { return _heap; }
+
+        ValueRef create(Value::Storage storage) { return _heap.create(std::move(storage)); }
 
         ValueResult call_closure_value(const ValueRef& fn, std::vector<ValueRef> args)
         {
@@ -337,22 +320,13 @@ namespace foo
             if (args.size() != f.sig.params.size() + self)
                 return error(std::format("expected {} arguments, got {}", f.sig.params.size() + self, args.size()));
 
-            std::vector<ValueRef> prepared;
-            prepared.reserve(args.size());
-
-            for (size_t i = 0; i < args.size(); i++)
-            {
-                const bool by_ref = i < self ? f.sig.self_by_ref : f.sig.params[i - self].by_ref;
-
-                prepared.push_back(by_ref ? args[i] : copy(args[i]));
-            }
-
-            return call_function(fn, std::move(prepared), {});
+            return call_function(fn, std::vector<ValueRef>(args.begin(), args.end()), {});
         }
 
     private:
         Runtime& _rt;
         RuntimeInput _input;
+        Heap _heap;
         std::deque<Frame> _frames;
 
         ValueRef _ret;
@@ -409,27 +383,55 @@ namespace foo
 
         std::vector<ValueRef>& slots() { return _frames.back().slots; }
 
-        ValueResult local(SlotId s)
+        bool is_boxed(SlotId s) const
+        {
+            const auto* boxed = _frames.back().boxed;
+            return boxed && static_cast<size_t>(s) < boxed->size() && (*boxed)[static_cast<size_t>(s)];
+        }
+
+        PlaceResult local_place(SlotId s)
         {
             auto& all = slots();
 
             if (s < 0 || static_cast<size_t>(s) >= all.size())
                 return error("internal: bad slot");
 
-            if (!all[static_cast<size_t>(s)])
+            ValueRef& raw = all[static_cast<size_t>(s)];
+
+            if (!raw)
                 return error("internal: use of an uninitialized variable");
 
-            return all[static_cast<size_t>(s)];
+            if (is_boxed(s))
+                return &expect<Cell>(*raw).v;
+
+            return &raw;
         }
 
-        ValueResult capture(Id index)
+        PlaceResult capture_place(Id index)
         {
             const auto& captures = _frames.back().captures;
 
             if (!captures || index < 0 || static_cast<size_t>(index) >= captures->size())
                 return error("internal: bad capture");
 
-            return (*captures)[static_cast<size_t>(index)];
+            return &expect<Cell>(*(*captures)[static_cast<size_t>(index)]).v;
+        }
+
+        ValueResult cell_of_local(SlotId s)
+        {
+            auto& all = slots();
+
+            if (s < 0 || static_cast<size_t>(s) >= all.size() || !all[static_cast<size_t>(s)]
+                || !std::holds_alternative<Cell>(all[static_cast<size_t>(s)]->v))
+                return error("internal: a captured variable is not in a cell");
+
+            return all[static_cast<size_t>(s)];
+        }
+
+        ValueResult local(SlotId s)
+        {
+            FOO_TRY(place, local_place(s));
+            return *place;
         }
 
         void bind(SlotId s, ValueRef v)
@@ -439,11 +441,10 @@ namespace foo
             if (s < 0 || static_cast<size_t>(s) >= all.size())
                 throw std::runtime_error("internal: bad slot");
 
-            all[static_cast<size_t>(s)] = std::move(v);
+            all[static_cast<size_t>(s)] = is_boxed(s) ? create(Cell{std::move(v)}) : std::move(v);
         }
 
-
-        ValueRef nudge_value(ValueRef v, TypeId from, TypeId to)
+        ValueRef nudge(ValueRef v, TypeId from, TypeId to)
         {
             const TypeTable& types = resolved().type_table;
 
@@ -451,28 +452,18 @@ namespace foo
                 to = types.element(to);
 
             const TypeKind to_kind = types.kind(to);
+            const TypeKind from_kind = types.kind(from);
+            const bool from_boxed = from_kind == TypeKind::Variant || from_kind == TypeKind::Interface;
 
             if ((to_kind == TypeKind::Variant || to_kind == TypeKind::Interface) && from != to
-                && from != BaseTypes::None
-                && types.kind(from) != TypeKind::Variant && types.kind(from) != TypeKind::Interface)
-            {
-                if (v.use_count() != 1)
-                    v = copy(v);
+                && from != BaseTypes::None && !from_boxed)
+                return create(Boxed{std::move(v), from});
 
-                return make_value(Boxed{std::move(v), from});
-            }
-
-            if (to == BaseTypes::Any
-                && (types.kind(from) == TypeKind::Variant || types.kind(from) == TypeKind::Interface))
+            if (to == BaseTypes::Any && from_boxed)
                 return v;
 
             if (to == BaseTypes::Any && from != BaseTypes::Any)
-            {
-                if (v.use_count() != 1)
-                    v = copy(v);
-
-                return make_value(Boxed{std::move(v), from});
-            }
+                return create(Boxed{std::move(v), from});
 
             if (to == BaseTypes::Float && from == BaseTypes::Int)
                 return make_float(static_cast<double>(as_int(v)));
@@ -489,26 +480,13 @@ namespace foo
 
             switch (types.kind(t))
             {
-            case TypeKind::Bool:
-                return make_bool(false);
-
-            case TypeKind::Int:
-                return make_int(0);
-
-            case TypeKind::Float:
-                return make_float(0.0);
-
-            case TypeKind::String:
-                return make_string({});
-
-            case TypeKind::Array:
-                return make_value(Array{});
-
-            case TypeKind::Map:
-                return make_value(Map{});
-
-            case TypeKind::Set:
-                return make_value(Set{});
+            case TypeKind::Bool:    return make_bool(false);
+            case TypeKind::Int:     return make_int(0);
+            case TypeKind::Float:   return make_float(0.0);
+            case TypeKind::String:  return make_string({});
+            case TypeKind::Array:   return create(Array{});
+            case TypeKind::Map:     return create(Map{});
+            case TypeKind::Set:     return create(Set{});
 
             case TypeKind::Void:
             case TypeKind::Optional:
@@ -524,7 +502,7 @@ namespace foo
                     tuple.items.push_back(std::move(value));
                 }
 
-                return make_value(std::move(tuple));
+                return create(std::move(tuple));
             }
 
             case TypeKind::Struct:
@@ -538,7 +516,7 @@ namespace foo
                     s.fields.push_back(std::move(value));
                 }
 
-                return make_value(std::move(s));
+                return create(std::move(s));
             }
 
             default:
@@ -546,17 +524,9 @@ namespace foo
             }
         }
 
-        ValueResult val(const Expr& e)
-        {
-            FOO_TRY(r, ref(e));
 
-            if (r.use_count() == 1)
-                return r;
 
-            return copy(r);
-        }
-
-        ValueResult ref(const Expr& e)
+        ValueResult eval(const Expr& e)
         {
             return std::visit(overload{
                 [&](const IntLit& x) -> ValueResult     { return make_int(x.value); },
@@ -576,7 +546,7 @@ namespace foo
                 [&](const StaticCall& x)                { return eval_static_call(e, x); },
                 [&](const As& x)                        { return eval_as(e, x); },
                 [&](const PatternAssign& x)             { return eval_pattern_assign(x); },
-                [&](const Lambda& x)                    { return eval_lambda(e, x); }
+                [&](const Lambda& x)                    { return eval_lambda(x); }
             }, e.kind);
         }
 
@@ -591,11 +561,11 @@ namespace foo
 
             for (const ExprPtr& el : x.elements)
             {
-                FOO_TRY(value, val(*el));
-                a.items.push_back(nudge_value(std::move(value), info(*el).type, element));
+                FOO_TRY(value, eval(*el));
+                a.items.push_back(nudge(std::move(value), info(*el).type, element));
             }
 
-            return make_value(std::move(a));
+            return create(std::move(a));
         }
 
         ValueResult eval_tuple_lit(const Expr& e, const TupleLit& x)
@@ -606,7 +576,6 @@ namespace foo
             if (type < 0 || types.kind(type) != TypeKind::Tuple)
                 return error("internal: tuple literal not resolved", e.span);
 
-            // the type of the literal is the tuple it was converted to, every element converts to its own type
             const std::vector<TypeId>& members = types.members(type);
 
             Tuple t;
@@ -614,11 +583,11 @@ namespace foo
 
             for (size_t i = 0; i < x.elements.size(); ++i)
             {
-                FOO_TRY(value, val(*x.elements[i]));
-                t.items.push_back(nudge_value(std::move(value), info(*x.elements[i]).type, members[i]));
+                FOO_TRY(value, eval(*x.elements[i]));
+                t.items.push_back(nudge(std::move(value), info(*x.elements[i]).type, members[i]));
             }
 
-            return make_value(std::move(t));
+            return create(std::move(t));
         }
 
         ValueResult eval_struct_lit(const Expr& e, const StructLit& lit)
@@ -646,9 +615,9 @@ namespace foo
 
                 const Expr& fe = *lit.fields[k].value;
 
-                FOO_TRY(value, val(fe));
+                FOO_TRY(value, eval(fe));
                 v.fields[static_cast<size_t>(idx)] =
-                    nudge_value(std::move(value), info(fe).type, s.fields[static_cast<size_t>(idx)].type);
+                    nudge(std::move(value), info(fe).type, s.fields[static_cast<size_t>(idx)].type);
             }
 
             for (size_t idx = 0; idx < s.fields.size(); idx++)
@@ -658,7 +627,7 @@ namespace foo
                     v.fields[idx] = std::move(value);
                 }
 
-            return make_value(std::move(v));
+            return create(std::move(v));
         }
 
         ValueResult eval_name(const Expr& e)
@@ -669,17 +638,20 @@ namespace foo
                 return local(i.index);
 
             if (i.ref == RefKind::Capture)
-                return capture(i.index);
+            {
+                FOO_TRY(place, capture_place(i.index));
+                return *place;
+            }
 
             if (i.ref == RefKind::EnumVariant)
-                return make_value(EnumValue{resolved().type_table.enum_id(i.type), static_cast<int>(i.index)});
+                return create(EnumValue{resolved().type_table.enum_id(i.type), static_cast<int>(i.index)});
 
             return error("internal: a name that is not a value");
         }
 
         ValueResult eval_unary(const Unary& x)
         {
-            FOO_TRY(v, ref(*x.operant));
+            FOO_TRY(v, eval(*x.operant));
 
             switch (x.op)
             {
@@ -691,6 +663,9 @@ namespace foo
 
             case UnaryOp::Not:
                 return make_bool(!as_bool(v));
+
+            case UnaryOp::Copy:
+                return _heap.copy(v);
             }
 
             return error("internal: bad unary operator");
@@ -702,49 +677,58 @@ namespace foo
             {
             case BinaryOp::Assign:
             {
-                FOO_TRY(place, assign_to_place(b));
-                (void)place;
+                FOO_TRY(done, assign(b));
+                (void)done;
 
                 return make_void();
             }
 
             case BinaryOp::And:
             {
-                FOO_TRY(l, ref(*b.lhs));
+                FOO_TRY(l, eval(*b.lhs));
 
                 if (!as_bool(l))
                     return make_bool(false);
 
-                FOO_TRY(r, ref(*b.rhs));
+                FOO_TRY(r, eval(*b.rhs));
                 return make_bool(as_bool(r));
             }
 
             case BinaryOp::Or:
             {
-                FOO_TRY(l, ref(*b.lhs));
+                FOO_TRY(l, eval(*b.lhs));
 
                 if (as_bool(l))
                     return make_bool(true);
 
-                FOO_TRY(r, ref(*b.rhs));
+                FOO_TRY(r, eval(*b.rhs));
                 return make_bool(as_bool(r));
             }
 
             case BinaryOp::Range:
             case BinaryOp::RangeInclusive:
             {
-                FOO_TRY(lo, val(*b.lhs));
-                FOO_TRY(hi, val(*b.rhs));
+                FOO_TRY(lo, eval(*b.lhs));
+                FOO_TRY(hi, eval(*b.rhs));
 
-                return make_value(Range(std::move(lo), std::move(hi), b.op == BinaryOp::RangeInclusive));
+                return create(Range(std::move(lo), std::move(hi), b.op == BinaryOp::RangeInclusive));
+            }
+
+            case BinaryOp::Identical:
+            case BinaryOp::NotIdentical:
+            {
+                FOO_TRY(l, eval(*b.lhs));
+                FOO_TRY(r, eval(*b.rhs));
+
+                return make_bool(identical(*l, *r) == (b.op == BinaryOp::Identical));
             }
 
             default:
                 break;
             }
 
-            FOO_TRY(l, ref(*b.lhs));
-            FOO_TRY(r, ref(*b.rhs));
+            FOO_TRY(l, eval(*b.lhs));
+            FOO_TRY(r, eval(*b.rhs));
 
             switch (b.op)
             {
@@ -767,22 +751,12 @@ namespace foo
                 break;
             }
 
-            auto result = arithmetic(b.op, *l, *r);
+            auto result = arithmetic(_heap, b.op, *l, *r);
 
             if (!result)
                 return error(result.error(), e.span);
 
             return *result;
-        }
-
-        ValueResult field(const ValueRef& target, Id index)
-        {
-            Struct& s = expect<Struct>(*target);
-
-            if (index < 0 || static_cast<size_t>(index) >= s.fields.size())
-                return error("internal: bad field index");
-
-            return s.fields[static_cast<size_t>(index)];
         }
 
         ValueResult eval_member(const Expr& e, const Member& m)
@@ -792,11 +766,68 @@ namespace foo
             if (i.ref != RefKind::Field)
                 return error("internal: a member that is not a field");
 
-            FOO_TRY(target, ref(*m.target));
-            return field(target, i.index);
+            FOO_TRY(target, eval(*m.target));
+            FOO_TRY(place, field_place(target, i.index));
+            return *place;
         }
 
-        ValueResult index_into(const SourceSpan& span, const ValueRef& target, const ValueRef& key, TypeId target_type, bool create)
+        PlaceResult field_place(const ValueRef& target, Id index)
+        {
+            Struct& s = expect<Struct>(*target);
+
+            if (index < 0 || static_cast<size_t>(index) >= s.fields.size())
+                return error("internal: bad field index");
+
+            return &s.fields[static_cast<size_t>(index)];
+        }
+
+        ValueResult index_key(const Index& x)
+        {
+            const TypeTable& types = resolved().type_table;
+            const TypeId target = info(*x.target).type;
+            const TypeId from = info(*x.indexer).type;
+
+            FOO_TRY(key, eval(*x.indexer));
+
+            if (target >= 0 && types.kind(target) == TypeKind::Map && from != types.key(target))
+                return nudge(std::move(key), from, types.key(target));
+
+            return key;
+        }
+
+        ValueResult eval_index(const Expr& e, const Index& x)
+        {
+            FOO_TRY(target, eval(*x.target));
+            FOO_TRY(key, index_key(x));
+
+            Value& t = *target;
+
+            if (auto* m = std::get_if<Map>(&t.v))
+            {
+                const auto it = m->items.find(key);
+
+                if (it == m->items.end())
+                    return error(std::format("key {} not found in map", to_string(*key)), e.span);
+
+                return it->second;
+            }
+
+            if (const auto* s = std::get_if<std::string>(&t.v))
+            {
+                const int64_t i = as_int(key);
+                const auto at = index_in(i, s->size());
+
+                if (!at)
+                    return error(std::format("index {} out of range (size {})", i, s->size()), e.span);
+
+                return make_string(std::string(1, (*s)[*at]));
+            }
+
+            FOO_TRY(place, index_place(e.span, target, key, info(*x.target).type));
+            return *place;
+        }
+
+        PlaceResult index_place(const SourceSpan& span, const ValueRef& target, const ValueRef& key, TypeId target_type)
         {
             Value& t = *target;
 
@@ -808,7 +839,7 @@ namespace foo
                 if (!at)
                     return error(std::format("index {} out of range (size {})", i, a->items.size()), span);
 
-                return a->items[*at];
+                return &a->items[*at];
             }
 
             if (auto* tuple = std::get_if<Tuple>(&t.v))
@@ -819,78 +850,39 @@ namespace foo
                 if (!at)
                     return error(std::format("index {} out of range (size {})", i, tuple->items.size()), span);
 
-                return tuple->items[*at];
+                return &tuple->items[*at];
             }
 
             if (auto* m = std::get_if<Map>(&t.v))
             {
                 auto it = m->items.find(key);
 
-                if (it != m->items.end())
-                    return it->second;
+                if (it == m->items.end())
+                {
+                    FOO_TRY(value, default_value(span, resolved().type_table.value(target_type)));
+                    it = m->items.emplace(key, std::move(value)).first;
+                }
 
-                if (!create)
-                    return error(std::format("key {} not found in map", to_string(*key)), span);
-
-                FOO_TRY(value, default_value(span, resolved().type_table.value(target_type)));
-                m->items.emplace(copy(key), value);
-
-                return value;
-            }
-
-            if (auto* s = std::get_if<std::string>(&t.v))
-            {
-                const int64_t i = as_int(key);
-                const auto at = index_in(i, s->size());
-
-                if (!at)
-                    return error(std::format("index {} out of range (size {})", i, s->size()), span);
-
-                return make_string(std::string(1, (*s)[*at]));
+                return &it->second;
             }
 
             return error("cannot index here");
         }
 
-        ValueResult index_key(const Index& x)
-        {
-            const TypeTable& types = resolved().type_table;
-            const TypeId target = info(*x.target).type;
-            const TypeId from = info(*x.indexer).type;
-
-            if (target >= 0 && types.kind(target) == TypeKind::Map && from != types.key(target))
-            {
-                FOO_TRY(key, val(*x.indexer));
-                return nudge_value(std::move(key), from, types.key(target));
-            }
-
-            return ref(*x.indexer);
-        }
-
-        ValueResult eval_index(const Expr& e, const Index& x)
-        {
-            FOO_TRY(target, ref(*x.target));
-            FOO_TRY(key, index_key(x));
-
-            return index_into(e.span, target, key, info(*x.target).type, false);
-        }
-
-        // value as T: the value when it holds a T, none otherwise
         ValueResult eval_as(const Expr& e, const As& x)
         {
-            FOO_TRY(v, ref(*x.expr));
+            FOO_TRY(v, eval(*x.expr));
 
-            // the type of this expression is optional<T>
             const TypeId requested = resolved().type_table.element(info(e).type);
 
             const auto* boxed = std::get_if<Boxed>(&v->v);
             if (!boxed || boxed->type != requested)
                 return make_void();
 
-            return copy(boxed->v);
+            return boxed->v;
         }
 
-        ValueResult eval_lambda(const Expr& e, const Lambda& x)
+        ValueResult eval_lambda(const Lambda& x)
         {
             const LambdaInfo& li = lookup(resolved().lambdas, &x, "lambda");
 
@@ -899,16 +891,23 @@ namespace foo
 
             for (const LambdaCapture& c : li.captures)
             {
-                ValueResult source = c.from == RefKind::Capture ? capture(c.index) : local(c.index);
+                if (c.from == RefKind::Capture)
+                {
+                    const auto& mine = _frames.back().captures;
 
-                if (!source)
-                    return std::unexpected(std::move(source.error()));
+                    if (!mine || c.index < 0 || static_cast<size_t>(c.index) >= mine->size())
+                        return error("internal: bad capture");
 
-                captured->push_back(*source);
+                    captured->push_back((*mine)[static_cast<size_t>(c.index)]);
+                }
+                else
+                {
+                    FOO_TRY(cell, cell_of_local(c.index));
+                    captured->push_back(std::move(cell));
+                }
             }
 
-            (void)e;
-            return make_value(Closure{&x, std::move(captured)});
+            return create(Closure{&x, std::move(captured)});
         }
 
         ValueResult eval_call(const Expr& e, const Call& c)
@@ -960,17 +959,18 @@ namespace foo
             frame.file_index = li.file_index;
             frame.ret = li.sig.ret;
             frame.captures = closure.captured;
+            frame.boxed = &li.boxed;
             frame.slots.resize(static_cast<size_t>(li.slot_count));
 
             for (size_t i = 0; i < args.size(); i++)
-                frame.slots[i] = std::move(args[i]);
+                bind(static_cast<SlotId>(i), std::move(args[i]));
 
             return run_body(closure.lambda->body, li.file_index, span);
         }
 
         ValueResult eval_closure_call(const Expr& e, const Call& c)
         {
-            FOO_TRY(callee, ref(*c.callee));
+            FOO_TRY(callee, eval(*c.callee));
 
             const auto* held = std::get_if<Closure>(&callee->v);
 
@@ -990,8 +990,8 @@ namespace foo
             {
                 const Expr& a = *c.args[i];
 
-                FOO_TRY(argument, val(a));
-                args.push_back(nudge_value(std::move(argument), info(a).type, li.sig.params[i].type));
+                FOO_TRY(argument, eval(a));
+                args.push_back(nudge(std::move(argument), info(a).type, li.sig.params[i].type));
             }
 
             return call_closure(closure, std::move(args), e.span);
@@ -1007,30 +1007,14 @@ namespace foo
             return invoke(target, nullptr, c.args, &c, e.span);
         }
 
-         ValueResult eval_function_args(const FunctionInfo& f, const std::vector<ExprPtr>& arg_exprs, std::vector<ValueRef>& args)
+        ValueResult eval_function_args(const FunctionInfo& f, const std::vector<ExprPtr>& arg_exprs, std::vector<ValueRef>& args)
         {
             for (size_t i = 0; i < arg_exprs.size(); i++)
             {
-                const ParamSig& p = f.sig.params[i];
                 const Expr& a = *arg_exprs[i];
 
-                if (p.by_ref)
-                {
-                    FOO_TRY(argument, ref(a));
-
-                    const TypeId from = info(a).type;
-                    const TypeTable& types = resolved().type_table;
-
-                    if (types.kind(p.type) == TypeKind::Interface && from != p.type)
-                        args.push_back(make_value(Boxed{std::move(argument), from}));
-                    else
-                        args.push_back(std::move(argument));
-                }
-                else
-                {
-                    FOO_TRY(argument, val(a));
-                    args.push_back(nudge_value(std::move(argument), info(a).type, p.type));
-                }
+                FOO_TRY(argument, eval(a));
+                args.push_back(nudge(std::move(argument), info(a).type, f.sig.params[i].type));
             }
 
             return make_void();
@@ -1048,7 +1032,7 @@ namespace foo
 
                 const InterfaceFnInfo& ifn = resolved().interface_fns[static_cast<size_t>(target.index)];
 
-                FOO_TRY(receiver, ref(*self));
+                FOO_TRY(receiver, eval(*self));
 
                 const auto* boxed = std::get_if<Boxed>(&receiver->v);
                 if (!boxed)
@@ -1064,7 +1048,7 @@ namespace foo
                 if (f.sig.params.size() != arg_exprs.size())
                     return error("internal: wrong number of arguments", span);
 
-                args.push_back(f.sig.self_by_ref ? boxed->v : copy(boxed->v));
+                args.push_back(boxed->v);
 
                 FOO_TRY(done, eval_function_args(f, arg_exprs, args));
                 (void)done;
@@ -1081,16 +1065,8 @@ namespace foo
 
                 if (self)
                 {
-                    if (f.sig.self_by_ref)
-                    {
-                        FOO_TRY(receiver, ref(*self));
-                        args.push_back(std::move(receiver));
-                    }
-                    else
-                    {
-                        FOO_TRY(receiver, val(*self));
-                        args.push_back(std::move(receiver));
-                    }
+                    FOO_TRY(receiver, eval(*self));
+                    args.push_back(std::move(receiver));
                 }
 
                 FOO_TRY(done, eval_function_args(f, arg_exprs, args));
@@ -1103,7 +1079,7 @@ namespace foo
 
             if (self)
             {
-                FOO_TRY(receiver, ref(*self));
+                FOO_TRY(receiver, eval(*self));
                 args.push_back(std::move(receiver));
             }
 
@@ -1112,12 +1088,8 @@ namespace foo
                 const ParamSig* p = param_for(sig, i);
                 const Expr& a = *arg_exprs[i];
 
-                FOO_TRY(argument, ref(a));
-
-                if (!p || p->by_ref)
-                    args.push_back(std::move(argument));
-                else
-                    args.push_back(nudge_value(std::move(argument), info(a).type, p->type));
+                FOO_TRY(argument, eval(a));
+                args.push_back(p ? nudge(std::move(argument), info(a).type, p->type) : std::move(argument));
             }
 
             return call_native(target.index, args, sig, span);
@@ -1134,13 +1106,7 @@ namespace foo
             {
                 ValueRef result = (*fn)(_rt, args, sig);
 
-                if (!result)
-                    return make_void();
-
-                if (result.use_count() != 1)
-                    return copy(result);
-
-                return result;
+                return result ? result : make_void();
             }
             catch (const RuntimeError& e)
             {
@@ -1199,25 +1165,38 @@ namespace foo
             Frame& frame = _frames.back();
             frame.file_index = f.file_index;
             frame.ret = f.sig.ret;
+            frame.boxed = &f.boxed;
             frame.slots.resize(static_cast<size_t>(f.slot_count));
 
             for (size_t i = 0; i < expected; i++)
-                frame.slots[i] = std::move(args[i]);
+                bind(static_cast<SlotId>(i), std::move(args[i]));
 
             return run_body(f.decl->body, f.file_index, f.span);
         }
 
-        ValueResult lvalue(const Expr& e)
+
+        ValueResult value_for_write(const Expr& e)
+        {
+            if (std::holds_alternative<Index>(e.kind))
+            {
+                FOO_TRY(place, place_of(e));
+                return *place;
+            }
+
+            return eval(e);
+        }
+
+        PlaceResult place_of(const Expr& e)
         {
             if (std::holds_alternative<Name>(e.kind))
             {
                 const ExprInfo& i = info(e);
 
                 if (i.ref == RefKind::Local)
-                    return local(i.index);
+                    return local_place(i.index);
 
                 if (i.ref == RefKind::Capture)
-                    return capture(i.index);
+                    return capture_place(i.index);
             }
             else if (const auto* m = std::get_if<Member>(&e.kind))
             {
@@ -1225,39 +1204,36 @@ namespace foo
 
                 if (i.ref == RefKind::Field)
                 {
-                    FOO_TRY(target, lvalue(*m->target));
-                    return field(target, i.index);
+                    FOO_TRY(target, value_for_write(*m->target));
+                    return field_place(target, i.index);
                 }
             }
             else if (const auto* x = std::get_if<Index>(&e.kind))
             {
-                FOO_TRY(target, lvalue(*x->target));
+                FOO_TRY(target, value_for_write(*x->target));
                 FOO_TRY(key, index_key(*x));
 
-                return index_into(e.span, target, key, info(*x->target).type, true);
+                return index_place(e.span, target, key, info(*x->target).type);
             }
 
             return error("internal: expression cannot be assigned to", e.span);
         }
 
-        ValueResult assign_to_place(const Binary& b)
+        ValueResult assign(const Binary& b)
         {
+            FOO_TRY(value, eval(*b.rhs));
 
-            FOO_TRY(value, val(*b.rhs));
+            ValueRef converted = nudge(std::move(value), info(*b.rhs).type, info(*b.lhs).type);
 
-            ValueRef r = nudge_value(std::move(value), info(*b.rhs).type, info(*b.lhs).type);
+            FOO_TRY(place, place_of(*b.lhs));
 
-            FOO_TRY(place, lvalue(*b.lhs));
-
-            place->v = std::move(r->v);
-            return place;
+            *place = std::move(converted);
+            return make_void();
         }
 
-        // (a, (b.x, _)) = value
         ValueResult eval_pattern_assign(const PatternAssign& x)
         {
-            // the value is evaluated and copied before anything is written, so (a, b) = (b, a) swaps
-            FOO_TRY(value, val(*x.value));
+            FOO_TRY(value, eval(*x.value));
 
             FOO_TRY(stored, bind_pattern(*x.pattern, std::move(value), info(*x.value).type));
             (void)stored;
@@ -1265,8 +1241,6 @@ namespace foo
             return make_void();
         }
 
-        // stores `value` (whose type is value_type) in the pattern:
-        // names get a slot, places get assigned, tuples are taken apart, and `_` throws it away
         ValueResult bind_pattern(const Pattern& p, ValueRef value, TypeId value_type)
         {
             if (std::holds_alternative<PatWild>(p.kind))
@@ -1276,24 +1250,21 @@ namespace foo
             {
                 const LocalInfo& li = lookup(resolved().pattern_vars, name, "pattern variable");
 
-                // the name converts the value to its own type (int to float, boxing into a variant, ...)
-                bind(li.slot, nudge_value(std::move(value), value_type, li.type));
+                bind(li.slot, nudge(std::move(value), value_type, li.type));
                 return make_void();
             }
 
             if (const auto* place = std::get_if<PatPlace>(&p.kind))
             {
-                FOO_TRY(target, lvalue(*place->place));
+                FOO_TRY(target, place_of(*place->place));
 
-                ValueRef converted = nudge_value(std::move(value), value_type, info(*place->place).type);
-
-                target->v = std::move(converted->v);
+                *target = nudge(std::move(value), value_type, info(*place->place).type);
                 return make_void();
             }
 
             const PatTuple& tuple = std::get<PatTuple>(p.kind);
             const std::vector<TypeId>& members = resolved().type_table.members(value_type);
-            auto& items = expect<Tuple>(*value).items;
+            const auto items = expect<Tuple>(*value).items;
 
             if (items.size() != tuple.elements.size() || members.size() != items.size())
                 return error("internal: destructuring size mismatch", p.span);
@@ -1323,6 +1294,9 @@ namespace foo
 
         FlowResult exec(const Stmt& s)
         {
+            if (_heap.due())
+                _heap.collect();
+
             return std::visit(overload{
                 [&](const Block& b)     { return exec_block(b); },
                 [&](const VarDecl& v)   { return exec_var_decl(s, v); },
@@ -1341,7 +1315,7 @@ namespace foo
         {
             if (v.init)
             {
-                FOO_TRY(value, val(*v.init));
+                FOO_TRY(value, eval(*v.init));
 
                 FOO_TRY(stored, bind_pattern(*v.pattern, std::move(value), info(*v.init).type));
                 (void)stored;
@@ -1349,7 +1323,6 @@ namespace foo
                 return Flow::Next;
             }
 
-            // without an initializer the resolver guarantees a single name
             const PatName& name = std::get<PatName>(v.pattern->kind);
             const LocalInfo& li = lookup(resolved().pattern_vars, &name, "variable");
 
@@ -1367,15 +1340,15 @@ namespace foo
                 return Flow::Return;
             }
 
-            FOO_TRY(value, r.reffed ? ref(*r.value) : val(*r.value));
+            FOO_TRY(value, eval(*r.value));
 
-            _ret = nudge_value(std::move(value), info(*r.value).type, _frames.back().ret);
+            _ret = nudge(std::move(value), info(*r.value).type, _frames.back().ret);
             return Flow::Return;
         }
 
         FlowResult exec_if(const If& i)
         {
-            FOO_TRY(cond, ref(*i.cond));
+            FOO_TRY(cond, eval(*i.cond));
 
             if (as_bool(cond))
                 return exec(*i.then_branch);
@@ -1386,19 +1359,17 @@ namespace foo
             return Flow::Next;
         }
 
-
         static bool leaves_loop(Flow flow)
             { return flow == Flow::Return || flow == Flow::Break; }
 
         static Flow flow_after_loop(Flow flow)
             { return flow == Flow::Break ? Flow::Next : flow; }
 
-
         FlowResult exec_while(const While& w)
         {
             while (true)
             {
-                FOO_TRY(cond, ref(*w.cond));
+                FOO_TRY(cond, eval(*w.cond));
 
                 if (!as_bool(cond))
                     break;
@@ -1414,25 +1385,15 @@ namespace foo
 
         FlowResult exec_expr(const ExprStmt& x)
         {
-            const Expr& e = *x.expr;
-
-            if (const auto* b = std::get_if<Binary>(&e.kind); b && b->op == BinaryOp::Assign)
-            {
-                FOO_TRY(place, assign_to_place(*b));
-                (void)place;
-            }
-            else
-            {
-                FOO_TRY(value, ref(e));
-                (void)value;
-            }
+            FOO_TRY(value, eval(*x.expr));
+            (void)value;
 
             return Flow::Next;
         }
 
         FlowResult exec_check(const Check& c)
         {
-            FOO_TRY(value, c.reffed ? ref(*c.expr) : val(*c.expr));
+            FOO_TRY(value, eval(*c.expr));
 
             if (!std::holds_alternative<std::monostate>(value->v))
             {
@@ -1446,11 +1407,27 @@ namespace foo
             return Flow::Next;
         }
 
+        template<class Elements>
+        FlowResult exec_each(const LocalInfo& var, const ForIn& f, const Elements& elements)
+        {
+            for (const ValueRef& element : elements)
+            {
+                bind(var.slot, element);
+
+                FOO_TRY(flow, exec(*f.body));
+
+                if (leaves_loop(flow))
+                    return flow_after_loop(flow);
+            }
+
+            return Flow::Next;
+        }
+
         FlowResult exec_for(const Stmt& s, const ForIn& f)
         {
             const LocalInfo& li = lookup(resolved().for_vars, &f, "loop variable");
 
-            FOO_TRY(it, f.reffed ? ref(*f.iterable) : val(*f.iterable));
+            FOO_TRY(it, eval(*f.iterable));
 
             if (const auto* r = std::get_if<Range>(&it->v))
             {
@@ -1476,21 +1453,7 @@ namespace foo
             }
 
             if (const auto* a = std::get_if<Array>(&it->v))
-            {
-                const std::vector<ValueRef> items = a->items;
-
-                for (const ValueRef& element : items)
-                {
-                    bind(li.slot, f.reffed ? element : copy(element));
-
-                    FOO_TRY(flow, exec(*f.body));
-
-                    if (leaves_loop(flow))
-                        return flow_after_loop(flow);
-                }
-
-                return Flow::Next;
-            }
+                return exec_each(li, f, std::vector<ValueRef>(a->items));
 
             if (const auto* m = std::get_if<Map>(&it->v))
             {
@@ -1500,39 +1463,11 @@ namespace foo
                 for (const auto& entry : m->items)
                     keys.push_back(entry.first);
 
-                for (const ValueRef& key : keys)
-                {
-                    bind(li.slot, copy(key));
-
-                    FOO_TRY(flow, exec(*f.body));
-
-                    if (leaves_loop(flow))
-                        return flow_after_loop(flow);
-                }
-
-                return Flow::Next;
+                return exec_each(li, f, keys);
             }
 
-            if (const auto* m = std::get_if<Set>(&it->v))
-            {
-                std::vector<ValueRef> elements;
-                elements.reserve(m->items.size());
-
-                for (const auto& entry : m->items)
-                    elements.push_back(entry);
-
-                for (const ValueRef& element : elements)
-                {
-                    bind(li.slot, copy(element));
-
-                    FOO_TRY(flow, exec(*f.body));
-
-                    if (leaves_loop(flow))
-                        return flow_after_loop(flow);
-                }
-
-                return Flow::Next;
-            }
+            if (const auto* set = std::get_if<Set>(&it->v))
+                return exec_each(li, f, std::vector<ValueRef>(set->items.begin(), set->items.end()));
 
             return error(std::format("cannot iterate over this"), s.span);
         }
@@ -1581,6 +1516,21 @@ namespace foo
             throw RuntimeError(result.error());
 
         return *result;
+    }
+
+    ValueRef Runtime::create_value(Value::Storage storage)
+    {
+        return _runner->create(std::move(storage));
+    }
+
+    ValueRef Runtime::copy_value(const ValueRef& value)
+    {
+        return _runner->heap().copy(value);
+    }
+
+    Heap& Runtime::heap()
+    {
+        return _runner->heap();
     }
 
     const TypeTable& Runtime::types() const

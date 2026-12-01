@@ -5,6 +5,7 @@
 
 #include <compare>
 #include <cstdint>
+#include <functional>
 #include <map>
 #include <memory>
 #include <optional>
@@ -67,28 +68,27 @@ namespace foo
         std::vector<ValueRef> fields;
     };
 
-    // a variant of an enum, `index` is the position in the enum declaration
     struct EnumValue
     {
         EnumId id = EmptyId;
         int index = 0;
     };
 
-    // used for `any` and for variants: the value and which type it really is
     struct Boxed
     {
         ValueRef v;
         TypeId type = EmptyType;
     };
 
-    // a lambda together with the values it captured when it was created.
-    // `captured` is shared between the calls of one closure (so a closure can keep state),
-    // and it is deep copied when the closure value is copied. It is never null.
+    struct Cell
+    {
+        ValueRef v;
+    };
+
     struct Closure
     {
         const ast::Lambda* lambda = nullptr;
         Rc<std::vector<ValueRef>> captured;
-        bool by_ref = false;
     };
 
     struct Native
@@ -119,15 +119,18 @@ namespace foo
             EnumValue,
             Boxed,
             Rc<Native>,
-            Closure
+            Closure,
+            Cell
         >;
 
         explicit Value(Storage s) : v(std::move(s)) {}
 
-        Value clone() const;
-
         Storage v;
     };
+
+    bool is_container(const Value::Storage& s);
+
+    void for_each_child(const Value& v, const std::function<void(const ValueRef&)>& visit);
 
     std::strong_ordering operator<=>(const Value& a, const Value& b);
     bool operator==(const Value& a, const Value& b);
@@ -137,7 +140,6 @@ namespace foo
         return (*a <=> *b) < 0;
     }
 
-    // `names` is needed to print enum variants by name
     std::string to_string(const Value& v, const ResolveOutput* names = nullptr);
 }
 

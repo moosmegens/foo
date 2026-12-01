@@ -6,239 +6,177 @@
 #include <cmath>
 #include <compare>
 #include <format>
+#include <unordered_map>
 #include <variant>
 
 namespace foo
 {
+    bool is_container(const Value::Storage& s)
+    {
+        return std::holds_alternative<Array>(s) || std::holds_alternative<Tuple>(s)
+            || std::holds_alternative<Map>(s) || std::holds_alternative<Set>(s)
+            || std::holds_alternative<Struct>(s) || std::holds_alternative<Boxed>(s)
+            || std::holds_alternative<Closure>(s) || std::holds_alternative<Cell>(s);
+    }
+
+    void for_each_child(const Value& value, const std::function<void(const ValueRef&)>& visit)
+    {
+        std::visit(overload{
+            [&](const Array& a)     { for (const ValueRef& e : a.items) visit(e); },
+            [&](const Tuple& t)     { for (const ValueRef& e : t.items) visit(e); },
+            [&](const Struct& s)    { for (const ValueRef& e : s.fields) visit(e); },
+            [&](const Set& s)       { for (const ValueRef& e : s.items) visit(e); },
+            [&](const Map& m)       { for (const auto& [k, e] : m.items) { visit(k); visit(e); } },
+            [&](const Boxed& b)     { visit(b.v); },
+            [&](const Cell& c)      { visit(c.v); },
+            [&](const Closure& c)   { for (const ValueRef& e : *c.captured) visit(e); },
+            [](const auto&) {}
+        }, value.v);
+    }
+
     namespace
     {
         using Ord = std::strong_ordering;
         using Storage = Value::Storage;
 
 
-        Ord cmp_ref(const ValueRef& a, const ValueRef& b)
+        class Comparer
         {
-            return *a <=> *b;
-        }
+        public:
+            Ord compare(const Value& a, const Value& b)
+            {
+                if (a.v.index() != b.v.index())
+                    return a.v.index() <=> b.v.index();
 
+                if (&a == &b)
+                    return Ord::equal;
 
-        Ord cmp(std::monostate, std::monostate)
-        {
-            return Ord::equal;
-        }
+                const bool container = is_container(a.v);
 
-        Ord cmp(bool a, bool b)
-        {
-            return a <=> b;
-        }
+                if (container && !_active.emplace(&a, &b).second)
+                    return Ord::equal;
 
-        Ord cmp(int64_t a, int64_t b)
-        {
-            return a <=> b;
-        }
-
-        Ord cmp(double a, double b)
-        {
-            if (a < b)
-                return Ord::less;
-
-            if (a > b)
-                return Ord::greater;
-
-            return Ord::equal;
-        }
-
-        Ord cmp(const std::string& a, const std::string& b)
-        {
-            return a <=> b;
-        }
-
-        Ord cmp(const Range& a, const Range& b)
-        {
-            if (auto c = cmp_ref(a.lo, b.lo); c != 0)
-                return c;
-
-            if (auto c = cmp_ref(a.hi, b.hi); c != 0)
-                return c;
-
-            return a.inclusive <=> b.inclusive;
-        }
-
-        Ord cmp(const Array& a, const Array& b)
-        {
-            return std::lexicographical_compare_three_way(
-                a.items.begin(), a.items.end(),
-                b.items.begin(), b.items.end(), cmp_ref);
-        }
-
-        Ord cmp(const Tuple& a, const Tuple& b)
-        {
-            return std::lexicographical_compare_three_way(
-                a.items.begin(), a.items.end(),
-                b.items.begin(), b.items.end(), cmp_ref);
-        }
-
-        Ord cmp(const Map& a, const Map& b)
-        {
-            return std::lexicographical_compare_three_way(
-                a.items.begin(), a.items.end(),
-                b.items.begin(), b.items.end(),
-                [](const auto& x, const auto& y) -> Ord
+                const Ord result = std::visit([&]<typename T>(const T& x) -> Ord
                 {
-                    if (auto c = cmp_ref(x.first, y.first); c != 0)
-                        return c;
+                    return cmp(x, std::get<std::decay_t<T>>(b.v));
+                }, a.v);
 
-                    return cmp_ref(x.second, y.second);
-                });
-        }
+                if (container)
+                    _active.erase({&a, &b});
 
-        Ord cmp(const Set& a, const Set& b)
+                return result;
+            }
+
+        private:
+            std::set<std::pair<const Value*, const Value*>> _active;
+
+            Ord cmp_ref(const ValueRef& a, const ValueRef& b)
+            {
+                return compare(*a, *b);
+            }
+
+            Ord cmp(std::monostate, std::monostate) { return Ord::equal; }
+            Ord cmp(bool a, bool b) { return a <=> b; }
+            Ord cmp(int64_t a, int64_t b) { return a <=> b; }
+
+            Ord cmp(double a, double b)
+            {
+                if (a < b)
+                    return Ord::less;
+
+                if (a > b)
+                    return Ord::greater;
+
+                return Ord::equal;
+            }
+
+            Ord cmp(const std::string& a, const std::string& b) { return a <=> b; }
+
+            Ord cmp(const Range& a, const Range& b)
+            {
+                if (auto c = cmp_ref(a.lo, b.lo); c != 0)
+                    return c;
+
+                if (auto c = cmp_ref(a.hi, b.hi); c != 0)
+                    return c;
+
+                return a.inclusive <=> b.inclusive;
+            }
+
+            Ord cmp(const Array& a, const Array& b)
+            {
+                return std::lexicographical_compare_three_way(
+                    a.items.begin(), a.items.end(), b.items.begin(), b.items.end(), [this](const ValueRef& x, const ValueRef& y) { return cmp_ref(x, y); });
+            }
+
+            Ord cmp(const Tuple& a, const Tuple& b)
+            {
+                return std::lexicographical_compare_three_way(
+                    a.items.begin(), a.items.end(), b.items.begin(), b.items.end(), [this](const ValueRef& x, const ValueRef& y) { return cmp_ref(x, y); });
+            }
+
+            Ord cmp(const Map& a, const Map& b)
+            {
+                return std::lexicographical_compare_three_way(
+                    a.items.begin(), a.items.end(), b.items.begin(), b.items.end(),
+                    [this](const auto& x, const auto& y) -> Ord
+                    {
+                        if (auto c = cmp_ref(x.first, y.first); c != 0)
+                            return c;
+
+                        return cmp_ref(x.second, y.second);
+                    });
+            }
+
+            Ord cmp(const Set& a, const Set& b)
+            {
+                return std::lexicographical_compare_three_way(
+                    a.items.begin(), a.items.end(), b.items.begin(), b.items.end(),
+                    [this](const auto& x, const auto& y) -> Ord { return cmp_ref(x, y); });
+            }
+
+            Ord cmp(const Struct& a, const Struct& b)
+            {
+                return std::lexicographical_compare_three_way(
+                    a.fields.begin(), a.fields.end(), b.fields.begin(), b.fields.end(), [this](const ValueRef& x, const ValueRef& y) { return cmp_ref(x, y); });
+            }
+
+            Ord cmp(const EnumValue& a, const EnumValue& b)
+            {
+                if (auto c = a.id <=> b.id; c != 0)
+                    return c;
+
+                return a.index <=> b.index;
+            }
+
+            Ord cmp(const Rc<Native>& a, const Rc<Native>& b) { return a->compare(*b); }
+
+            Ord cmp(const Boxed& a, const Boxed& b)
+            {
+                if (auto c = a.type <=> b.type; c != 0)
+                    return c;
+
+                return cmp_ref(a.v, b.v);
+            }
+
+            Ord cmp(const Cell& a, const Cell& b) { return cmp_ref(a.v, b.v); }
+
+            Ord cmp(const Closure& a, const Closure& b)
+            {
+                if (auto c = std::compare_three_way{}(a.lambda, b.lambda); c != 0)
+                    return c;
+
+                return std::lexicographical_compare_three_way(
+                    a.captured->begin(), a.captured->end(), b.captured->begin(), b.captured->end(), [this](const ValueRef& x, const ValueRef& y) { return cmp_ref(x, y); });
+            }
+        };
+
+        void show(std::string& o, const Value& v, bool nested, const ResolveOutput* names, std::vector<const Value*>& path);
+
+        void show_inner(std::string& o, const Value& v, bool nested, const ResolveOutput* names, std::vector<const Value*>& path)
         {
-            return std::lexicographical_compare_three_way(
-                a.items.begin(), a.items.end(),
-                b.items.begin(), b.items.end(),
-                [](const auto& x, const auto& y) -> Ord
-                {
-                    return cmp_ref(x, y);
-                });
-        }
+            auto child = [&](const ValueRef& r) { show(o, *r, true, names, path); };
 
-        Ord cmp(const Struct& a, const Struct& b)
-        {
-            return std::lexicographical_compare_three_way(
-                a.fields.begin(), a.fields.end(),
-                b.fields.begin(), b.fields.end(),
-                cmp_ref);
-        }
-
-        Ord cmp(const EnumValue& a, const EnumValue& b)
-        {
-            if (auto c = a.id <=> b.id; c != 0)
-                return c;
-
-            return a.index <=> b.index;
-        }
-
-        Ord cmp(const Rc<Native>& a, const Rc<Native>& b)
-        {
-            return a->compare(*b);
-        }
-
-        Ord cmp(const Boxed& a, const Boxed& b)
-        {
-            if (auto c = a.type <=> b.type; c != 0)
-                return c;
-
-            return cmp_ref(a.v, b.v);
-        }
-
-        Ord cmp(const Closure& a, const Closure& b)
-        {
-            if (auto c = std::compare_three_way{}(a.lambda, b.lambda); c != 0)
-                return c;
-
-            return std::lexicographical_compare_three_way(
-                a.captured->begin(), a.captured->end(),
-                b.captured->begin(), b.captured->end(),
-                cmp_ref);
-        }
-
-
-        ValueRef clone_value(const ValueRef& r)
-        {
-            return make<Value>(r->clone());
-        }
-
-        template<class T>
-        Storage clone_of(const T& x) { return x; }
-
-        Storage clone_of(const Boxed& x)
-        {
-            return Boxed(clone_value(x.v), x.type);
-        }
-
-        Storage clone_of(const Range& x)
-        {
-            return Range(clone_value(x.lo), clone_value(x.hi), x.inclusive);
-        }
-
-        Storage clone_of(const Array& x)
-        {
-            Array a;
-
-            a.items.reserve(x.items.size());
-            for (const ValueRef& e : x.items)
-                a.items.push_back(clone_value(e));
-
-            return a;
-        }
-
-        Storage clone_of(const Tuple& x)
-        {
-            Tuple t;
-
-            t.items.reserve(x.items.size());
-            for (const ValueRef& e : x.items)
-                t.items.push_back(clone_value(e));
-
-            return t;
-        }
-
-        Storage clone_of(const Map& x)
-        {
-            Map m;
-
-            for (const auto& [k, e] : x.items)
-                m.items.emplace(clone_value(k), clone_value(e));
-
-            return m;
-        }
-
-        Storage clone_of(const Set& x)
-        {
-            Set m;
-
-            for (const auto& e : x.items)
-                m.items.emplace(clone_value(e));
-
-            return m;
-        }
-
-        Storage clone_of(const Struct& x)
-        {
-            Struct s;
-
-            s.fields.reserve(x.fields.size());
-            for (const ValueRef& f : x.fields)
-                s.fields.push_back(clone_value(f));
-
-            return s;
-        }
-
-        Storage clone_of(const Rc<Native>& x)
-        {
-            if (auto c = x->clone())
-                return std::move(*c);
-
-            return x;
-        }
-
-        Storage clone_of(const Closure& x)
-        {
-            if (x.by_ref)
-                return x;
-
-            auto captured = make<std::vector<ValueRef>>();
-            captured->reserve(x.captured->size());
-
-            for (const ValueRef& e : *x.captured)
-                captured->push_back(clone_value(e));
-
-            return Closure{x.lambda, std::move(captured)};
-        }
-
-        void show(std::string& o, const Value& v, bool nested, const ResolveOutput* names)
-        {
             std::visit(overload{
                 [&](std::monostate)         { o += "void"; },
                 [&](bool b)                 { o += b ? "true" : "false"; },
@@ -251,9 +189,9 @@ namespace foo
                 },
                 [&](const Range& r)
                 {
-                    show(o, *r.lo, true, names);
+                    child(r.lo);
                     o += r.inclusive ? "..=" : "..";
-                    show(o, *r.hi, true, names);
+                    child(r.hi);
                 },
                 [&](const Array& a)
                 {
@@ -261,7 +199,7 @@ namespace foo
                     for (size_t i = 0; i < a.items.size(); ++i)
                     {
                         if (i) o += ", ";
-                        show(o, *a.items[i], true, names);
+                        child(a.items[i]);
                     }
                     o += ']';
                 },
@@ -271,7 +209,7 @@ namespace foo
                     for (size_t i = 0; i < t.items.size(); ++i)
                     {
                         if (i) o += ", ";
-                        show(o, *t.items[i], true, names);
+                        child(t.items[i]);
                     }
                     o += ')';
                 },
@@ -283,9 +221,9 @@ namespace foo
                     {
                         if (!first) o += ", ";
                         first = false;
-                        show(o, *k, true, names);
+                        child(k);
                         o += ": ";
-                        show(o, *e, true, names);
+                        child(e);
                     }
                     o += '}';
                 },
@@ -297,7 +235,7 @@ namespace foo
                     {
                         if (!first) o += ", ";
                         first = false;
-                        show(o, *i, true, names);
+                        child(i);
                     }
                     o += '}';
                 },
@@ -306,10 +244,8 @@ namespace foo
                     o += '{';
                     for (size_t i = 0; i < s.fields.size(); ++i)
                     {
-                        if (i)
-                            o += ", ";
-
-                        show(o, *s.fields[i], true, names);
+                        if (i) o += ", ";
+                        child(s.fields[i]);
                     }
                     o += '}';
                 },
@@ -330,31 +266,33 @@ namespace foo
 
                     o += "<enum>";
                 },
-                [&](const Rc<Native>& n)    { o += "<native>"; },
-                [&](const Boxed& b)         { show(o, *b.v, nested, names); },
+                [&](const Rc<Native>&)      { o += "<native>"; },
+                [&](const Boxed& b)         { show(o, *b.v, nested, names, path); },
+                [&](const Cell& c)          { show(o, *c.v, nested, names, path); },
                 [&](const Closure&)         { o += "<fn>"; }
             }, v.v);
         }
 
-    }
-
-    Value Value::clone() const
-    {
-        return std::visit([](const auto& x)
+        void show(std::string& o, const Value& v, bool nested, const ResolveOutput* names, std::vector<const Value*>& path)
         {
-            return Value(clone_of(x));
-        }, v);
+            if (!is_container(v.v))
+                return show_inner(o, v, nested, names, path);
+
+            if (std::ranges::find(path, &v) != path.end())
+            {
+                o += "...";
+                return;
+            }
+
+            path.push_back(&v);
+            show_inner(o, v, nested, names, path);
+            path.pop_back();
+        }
     }
 
     std::strong_ordering operator<=>(const Value& a, const Value& b)
     {
-        if (a.v.index() != b.v.index())
-            return a.v.index() <=> b.v.index();
-
-        return std::visit([&]<typename T>(const T& x) -> Ord
-        {
-            return cmp(x, std::get<std::decay_t<T>>(b.v));
-        }, a.v);
+        return Comparer{}.compare(a, b);
     }
 
     bool operator==(const Value& a, const Value& b)
@@ -365,8 +303,8 @@ namespace foo
     std::string to_string(const Value& v, const ResolveOutput* names)
     {
         std::string out;
-        show(out, v, false, names);
+        std::vector<const Value*> path;
+        show(out, v, false, names, path);
         return out;
     }
-
 }

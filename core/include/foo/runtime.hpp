@@ -5,6 +5,11 @@
 #include <foo/error.hpp>
 
 #include <deque>
+#include <format>
+#include <functional>
+#include <span>
+#include <stdexcept>
+#include <foo/heap.hpp>
 #include <foo/resolver.hpp>
 #include <foo/value.hpp>
 
@@ -13,18 +18,14 @@ namespace foo
 {
     class Runtime;
 
-    inline ValueRef make_value(Value::Storage s)
-    {
-        return make<Value>(std::move(s));
-    }
 
-    inline ValueRef make_void()                 { return make_value(std::monostate{}); }
-    inline ValueRef make_bool(bool b)           { return make_value(b); }
-    inline ValueRef make_int(int64_t i)         { return make_value(i); }
-    inline ValueRef make_float(double d)        { return make_value(d); }
-    inline ValueRef make_string(std::string s)  { return make_value(std::move(s)); }
+    inline ValueRef make_void()                 { return make<Value>(Value::Storage{std::monostate{}}); }
+    inline ValueRef make_bool(bool b)           { return make<Value>(Value::Storage{b}); }
+    inline ValueRef make_int(int64_t i)         { return make<Value>(Value::Storage{i}); }
+    inline ValueRef make_float(double d)        { return make<Value>(Value::Storage{d}); }
+    inline ValueRef make_string(std::string s)  { return make<Value>(Value::Storage{std::move(s)}); }
 
-    [[noreturn]] inline void type_error(const Value& got)
+    [[noreturn]] inline void type_error(const Value&)
     {
         throw std::runtime_error(std::format("got wrong type"));
     }
@@ -54,11 +55,6 @@ namespace foo
     inline Array&       as_array (const ValueRef& r) { return expect<Array>(*r); }
     inline Map&         as_map   (const ValueRef& r) { return expect<Map>(*r); }
     inline Set&         as_set   (const ValueRef& r) { return expect<Set>(*r); }
-
-    inline ValueRef copy(const ValueRef& r)
-    {
-        return make<Value>(r->clone());
-    }
 
     using Args = std::span<const ValueRef>;
     using NativeFn =
@@ -147,17 +143,20 @@ namespace foo
         Runtime(RuntimeInput input);
         ~Runtime();
 
-        //static void inject(TypeTable& types, NativeRegistry& natives, NativeTable& table);
-
         std::optional<FunctionId> find_function(std::string_view name) const;
         Result<ValueRef, RuntimeError> call(FunctionId fn, Args args);
         Result<ValueRef, RuntimeError> call(std::string_view name, Args args);
 
         ValueRef call_closure(const ValueRef& fn, std::vector<ValueRef> args);
 
+        ValueRef create_value(Value::Storage storage);
+
+        ValueRef copy_value(const ValueRef& value);
+
+        Heap& heap();
+
         const TypeTable& types() const;
 
-        // everything the resolver found out, natives use it to print enums by name
         const ResolveOutput& resolved() const;
 
         Runtime(const Runtime&) = delete;
