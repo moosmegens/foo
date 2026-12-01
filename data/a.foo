@@ -319,11 +319,30 @@ fn main()
     demo_values()
 }*/
 
+struct a
+{
+    string: string
+}
+
+fn fna(s: a)
+{
+    s = #a{string = "67"}
+}
+
 fn main()
 {
-    var a = [10]
+    var s = #a{}
+    fna(s)
+
+    var a = 10
+    var b = || {
+        a = a * 2
+        return a
+    }
+
+    println(b())
+    println(b())
+    println(b())
     println(a)
-    var b = a
-    b.push(10)
-    println(a)
+    println(s)
 }

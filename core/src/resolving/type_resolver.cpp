@@ -34,7 +34,6 @@ namespace foo::resolving
 
         alias.state = State::Resolving;
 
-        // an alias is resolved where it was written, no matter who asked for it
         alias.type = resolve(alias.decl->type, alias.site);
         alias.state = State::Done;
 
@@ -131,7 +130,6 @@ namespace foo::resolving
             },
             [&](const ast::FnType& f) -> TypeId
             {
-                // `_` is only supported in the written type of a variable, not inside a function type
                 std::vector<TypeId> params;
 
                 for (const ast::TypeExprPtr& param : f.params)
@@ -156,7 +154,6 @@ namespace foo::resolving
     {
         const TypeId key = resolve(type, site, ctx);
 
-        // `_` is not known yet, it is checked where it is filled in
         if (key != BaseTypes::Infer && !is_value_type(_out.type_table, key))
             error(site, type->span, "'" + name_of(key) + "' cannot be a key or set element: only int, float, bool, "
                 "string, enums and tuples or optionals of those can");
