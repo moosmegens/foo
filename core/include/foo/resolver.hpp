@@ -325,6 +325,9 @@ namespace foo
         FunctionSig sig;
 
         int slot_count = 0;
+
+        // by slot: the local lives in a cell because a lambda captures it
+        std::vector<bool> boxed;
     };
 
     struct InterfaceFnInfo
@@ -402,7 +405,8 @@ namespace foo
         int slot_count = 0;
         int file_index = -1;
 
-        bool by_ref = false;
+        // like FunctionInfo::boxed, for the locals of the lambda itself
+        std::vector<bool> boxed;
 
         std::vector<LambdaCapture> captures;
     };
