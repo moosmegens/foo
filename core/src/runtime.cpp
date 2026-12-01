@@ -904,11 +904,11 @@ namespace foo
                 if (!source)
                     return std::unexpected(std::move(source.error()));
 
-                captured->push_back(li.by_ref ? *source : copy(*source));
+                captured->push_back(*source);
             }
 
             (void)e;
-            return make_value(Closure{&x, std::move(captured), li.by_ref});
+            return make_value(Closure{&x, std::move(captured)});
         }
 
         ValueResult eval_call(const Expr& e, const Call& c)
