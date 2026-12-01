@@ -309,7 +309,7 @@ fn function(ref a: int) -> int
 {
     return ^a
 }
-
+/*
 fn main()
 {
     demo_code_blocks()
@@ -317,4 +317,13 @@ fn main()
     demo_lambdas()
     demo_closures()
     demo_values()
+}*/
+
+fn main()
+{
+    var a = [10]
+    println(a)
+    var b = a
+    b.push(10)
+    println(a)
 }

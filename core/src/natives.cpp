@@ -75,14 +75,14 @@ namespace foo
         auto last_error = std::make_shared<std::string>();
 
         def.function("io::last_error", NativeDef::sig({}, String),
-            [last_error](Runtime&, Args a, const auto&)
+            [last_error](Runtime& rt, Args a, const auto&)
             {
                 return make_string(*last_error);
             },
             {"io::last_error() -> string", "why the last failed io call failed"});
 
         def.function("io::open", NativeDef::sig({ParamSig{String, false}, ParamSig{String, false}}, file_opt),
-            [last_error](Runtime&, Args a, const auto&)
+            [last_error](Runtime& rt, Args a, const auto&)
             {
                 auto handle = make<FileHandle>();
 
@@ -95,12 +95,12 @@ namespace foo
                     return make_void();
                 }
 
-                return make_value(Rc<Native>(handle));
+                return rt.create_value(Rc<Native>(handle));
             },
             {"io::open(path: string, mode: string) -> io::file", R"OO(mode: "r", "w" or "a")OO"});
 
         def.method("read_all", file_type, NativeDef::sig({}, String),
-            [](Runtime&, Args a, const auto&)
+            [](Runtime& rt, Args a, const auto&)
             {
                 auto& stream = open_file(a[0]).stream;
 
@@ -117,7 +117,7 @@ namespace foo
             {"(io::file).read_all() -> string"});
 
         def.method("read_line", file_type, NativeDef::sig({}, string_opt),
-            [](Runtime&, Args a, const auto&)
+            [](Runtime& rt, Args a, const auto&)
             {
                 std::string line;
 
@@ -133,7 +133,7 @@ namespace foo
 
         def.function("io::read_lines",
             NativeDef::sig({ParamSig{String, false}}, strings_opt),
-            [last_error](Runtime&, Args a, const auto&)
+            [last_error](Runtime& rt, Args a, const auto&)
             {
                 errno = 0;
                 std::ifstream in(as_string(a[0]), std::ios::binary);
@@ -162,12 +162,12 @@ namespace foo
                 }
 
                 *last_error = "";
-                return make_value(std::move(result));
+                return rt.create_value(std::move(result));
             },
             {"io::read_lines(path: string) -> string[]?"});
 
         def.method("write", file_type, NativeDef::sig({ParamSig{String, false}}, BaseTypes::Void),
-            [](Runtime&, Args a, const auto&)
+            [](Runtime& rt, Args a, const auto&)
             {
                 std::fstream& stream = open_file(a[0]).stream;
 
@@ -182,7 +182,7 @@ namespace foo
 
         def.method("write_line", file_type,
             NativeDef::sig({ParamSig{String, false}}, BaseTypes::Void),
-            [](Runtime&, Args a, const auto&)
+            [](Runtime& rt, Args a, const auto&)
             {
                 auto& stream = open_file(a[0]).stream;
 
@@ -197,7 +197,7 @@ namespace foo
 
         def.function("io::append_file",
             NativeDef::sig({ParamSig{String, false}, ParamSig{String, false}}, BaseTypes::Bool),
-            [last_error](Runtime&, Args a, const auto&)
+            [last_error](Runtime& rt, Args a, const auto&)
             {
                 std::ofstream out(as_string(a[0]), std::ios::binary | std::ios::app);
 
@@ -222,7 +222,7 @@ namespace foo
 
         def.function("io::copy",
             NativeDef::sig({ParamSig{String, false}, ParamSig{String, false}}, BaseTypes::Bool),
-            [last_error](Runtime&, Args a, const auto&)
+            [last_error](Runtime& rt, Args a, const auto&)
             {
                 std::error_code ec;
 
@@ -244,7 +244,7 @@ namespace foo
 
         def.function("io::rename",
             NativeDef::sig({ParamSig{String, false}, ParamSig{String, false}}, BaseTypes::Bool),
-            [last_error](Runtime&, Args a, const auto&)
+            [last_error](Runtime& rt, Args a, const auto&)
             {
                 std::error_code ec;
 
@@ -262,7 +262,7 @@ namespace foo
             {"io::rename(from: string, to: string) -> bool"});
 
         def.method("close", file_type, NativeDef::sig({}, BaseTypes::Void),
-            [](Runtime&, Args a, const auto&)
+            [](Runtime& rt, Args a, const auto&)
             {
                 native_cast<FileHandle>(*a[0]).stream.close();
                 return make_void();
@@ -270,7 +270,7 @@ namespace foo
             {"(io::file).close() -> void"});
 
         def.function("io::read_file", NativeDef::sig({ParamSig{String, false}}, string_opt),
-            [last_error](Runtime&, Args a, const auto&)
+            [last_error](Runtime& rt, Args a, const auto&)
             {
                 errno = 0;
                 std::ifstream in(as_string(a[0]), std::ios::binary);
@@ -287,7 +287,7 @@ namespace foo
 
         def.function("io::write_file",
             NativeDef::sig({ParamSig{String, false}, ParamSig{String, false}}, BaseTypes::Bool),
-            [last_error](Runtime&, Args a, const auto&)
+            [last_error](Runtime& rt, Args a, const auto&)
             {
                 errno = 0;
                 std::ofstream out(as_string(a[0]), std::ios::binary | std::ios::trunc);
@@ -304,7 +304,7 @@ namespace foo
             {"io::write_file(path: string, content: string) -> bool"});
 
         def.function("io::exists", NativeDef::sig({ParamSig{String, false}}, BaseTypes::Bool),
-            [](Runtime&, Args a, const auto&)
+            [](Runtime& rt, Args a, const auto&)
             {
                 std::error_code ec;
 
@@ -313,7 +313,7 @@ namespace foo
             {"io::exists(path: string) -> bool"});
 
         def.function("io::remove", NativeDef::sig({ParamSig{String, false}}, BaseTypes::Bool),
-            [last_error](Runtime&, Args a, const auto&)
+            [last_error](Runtime& rt, Args a, const auto&)
             {
                 std::error_code ec;
 
@@ -325,7 +325,7 @@ namespace foo
             {"io::remove(path: string) -> bool"});
 
         def.function("io::mkdir", NativeDef::sig({ParamSig{String, false}}, BaseTypes::Bool),
-            [last_error](Runtime&, Args a, const auto&)
+            [last_error](Runtime& rt, Args a, const auto&)
             {
                 std::error_code ec;
 
@@ -342,7 +342,7 @@ namespace foo
             {"io::mkdir(path: string) -> bool", "creates folders recursively"});
 
         def.function("io::list_dir", NativeDef::sig({ParamSig{String, false}}, strings_opt),
-            [last_error](Runtime&, Args a, const auto&)
+            [last_error](Runtime& rt, Args a, const auto&)
             {
                 std::error_code ec;
 
@@ -365,12 +365,12 @@ namespace foo
                 for (std::string& name : names)
                     result.items.push_back(make_string(std::move(name)));
 
-                return make_value(std::move(result));
+                return rt.create_value(std::move(result));
             },
             {"io::list_dir(path: string) -> string[]?"});
 
         def.function("io::join", NativeDef::variadic({{BaseTypes::String}}, BaseTypes::String),
-            [](Runtime&, Args a, const auto&)
+            [](Runtime& rt, Args a, const auto&)
             {
                 std::filesystem::path result;
 
@@ -390,7 +390,7 @@ namespace foo
 
         def.function("io::filename",
             NativeDef::sig({ParamSig{String, false}}, String),
-            [](Runtime&, Args a, const auto&)
+            [](Runtime& rt, Args a, const auto&)
             {
                 return make_string(
                     fs::path(as_string(a[0])).filename().string()
@@ -400,7 +400,7 @@ namespace foo
 
         def.function("io::extension",
             NativeDef::sig({ParamSig{String, false}}, String),
-            [](Runtime&, Args a, const auto&)
+            [](Runtime& rt, Args a, const auto&)
             {
                 return make_string(
                     fs::path(as_string(a[0])).extension().string()
@@ -410,7 +410,7 @@ namespace foo
 
         def.function("io::parent",
             NativeDef::sig({ParamSig{String, false}}, String),
-            [](Runtime&, Args a, const auto&)
+            [](Runtime& rt, Args a, const auto&)
             {
                 return make_string(
                     fs::path(as_string(a[0])).parent_path().string()
@@ -420,7 +420,7 @@ namespace foo
 
         def.function("io::absolute",
             NativeDef::sig({ParamSig{String, false}}, string_opt),
-            [last_error](Runtime&, Args a, const auto&)
+            [last_error](Runtime& rt, Args a, const auto&)
             {
                 std::error_code ec;
                 auto path = fs::absolute(as_string(a[0]), ec);
@@ -438,7 +438,7 @@ namespace foo
 
 
         def.function("io::cwd", NativeDef::sig({}, BaseTypes::String),
-            [](Runtime&, Args a, const auto&)
+            [](Runtime& rt, Args a, const auto&)
             {
                 return make_string(std::filesystem::current_path().string());
             },
@@ -455,7 +455,7 @@ namespace foo
         const auto start = std::chrono::steady_clock::now();
 
         def.function("os::getenv", NativeDef::sig({ParamSig{BaseTypes::String, false}}, string_opt),
-            [](Runtime&, Args a, const auto&)
+            [](Runtime& rt, Args a, const auto&)
             {
                 const char* value = std::getenv(as_string(a[0]).c_str());
 
@@ -467,7 +467,7 @@ namespace foo
             {"os::getenv(name: string) -> string?"});
 
         def.function("os::time", NativeDef::sig({}, BaseTypes::Float),
-            [](Runtime&, Args a, const auto&)
+            [](Runtime& rt, Args a, const auto&)
             {
                 const auto since_epoch = std::chrono::system_clock::now().time_since_epoch();
                 return make_float(std::chrono::duration<double>(since_epoch).count());
@@ -475,14 +475,14 @@ namespace foo
             {"os::time() -> float", "seconds since 1970"});
 
         def.function("os::clock", NativeDef::sig({}, BaseTypes::Float),
-            [start](Runtime&, Args a, const auto&)
+            [start](Runtime& rt, Args a, const auto&)
             {
                 return make_float(std::chrono::duration<double>(std::chrono::steady_clock::now() - start).count());
             },
             {"os::clock() -> float", "monotonic seconds, for timing}"});
 
         def.function("os::sleep", NativeDef::sig({ParamSig{BaseTypes::Float, false}}, BaseTypes::Void),
-            [](Runtime&, Args a, const auto&)
+            [](Runtime& rt, Args a, const auto&)
             {
                 std::this_thread::sleep_for(std::chrono::duration<double>(std::max(0.0, as_float(a[0]))));
                 return make_void();
@@ -490,7 +490,7 @@ namespace foo
             {"os::sleep(seconds: float) -> void"});
 
         def.function("os::cmd", NativeDef::sig({ParamSig{BaseTypes::String, false}}, BaseTypes::Void),
-            [](Runtime&, Args a, const auto&)
+            [](Runtime& rt, Args a, const auto&)
             {
                 system(as_string(a[0]).c_str());
 
@@ -506,7 +506,7 @@ namespace foo
         auto engine = std::make_shared<std::mt19937_64>(std::random_device{}());
 
         def.function("rng::seed", NativeDef::sig({ParamSig{BaseTypes::Int, false}}, BaseTypes::Void),
-            [engine](Runtime&, Args a, const auto&)
+            [engine](Runtime& rt, Args a, const auto&)
             {
                 engine->seed(static_cast<uint64_t>(as_int(a[0])));
                 return make_void();
@@ -515,7 +515,7 @@ namespace foo
 
         def.function("rng::range",
             NativeDef::sig({ParamSig{BaseTypes::Int, false}, ParamSig{BaseTypes::Int, false}}, BaseTypes::Int),
-            [engine](Runtime&, Args a, const auto&)
+            [engine](Runtime& rt, Args a, const auto&)
             {
                 const int64_t lo = as_int(a[0]);
                 const int64_t hi = as_int(a[1]);
@@ -536,7 +536,7 @@ namespace foo
 
                 return NativeDef::sig({}, BaseTypes::Void, true);
             },
-            [engine](Runtime&, Args a, const auto&)
+            [engine](Runtime& rt, Args a, const auto&)
             {
                 auto& items = as_array(a[0]).items;
 

@@ -77,7 +77,7 @@ namespace foo
             copies.reserve(args.size());
 
             for (const ValueRef& x : args)
-                copies.push_back(copy(x));
+                copies.push_back(rt.copy_value(x));
 
             return rt.call_closure(fn, std::move(copies));
         }
@@ -248,7 +248,7 @@ namespace foo
 
         def.static_function("new",
             on_kind(TypeKind::Map, [](TypeTable&, TypeId r) { return NativeDef::sig({}, r); }),
-            [](Runtime&, Args, const auto&) { return make_value(Map{}); },
+            [](Runtime& rt, Args, const auto&) { return rt.create_value(Map{}); },
             {"(map).new() -> (map)", "", "@[string, int].new()"});
 
         def.method("remove",
@@ -256,7 +256,7 @@ namespace foo
             {
                 return NativeDef::sig({ParamSig{ts.key(r), false}}, bt::Bool, true);
             }),
-            [](Runtime&, Args a, const auto&) { return make_bool(as_map(a[0]).items.erase(a[1]) > 0); },
+            [](Runtime& rt, Args a, const auto&) { return make_bool(as_map(a[0]).items.erase(a[1]) > 0); },
             {"(map).remove(key) -> bool", "returns false if the key wasn't there"});
 
 
@@ -268,7 +268,7 @@ namespace foo
 
         def.static_function("new",
             on_kind(TypeKind::Set, [](TypeTable&, TypeId r) { return NativeDef::sig({}, r); }),
-            [](Runtime&, Args, const auto&) { return make_value(Set{}); },
+            [](Runtime& rt, Args, const auto&) { return rt.create_value(Set{}); },
             {"(set).new() -> (set)", "", "@[int].new()"});
 
         def.method("add",
@@ -276,7 +276,7 @@ namespace foo
             {
                 return NativeDef::sig({ParamSig{ts.element(r), false}}, bt::Bool, true);
             }),
-            [](Runtime&, Args a, const auto&) { return make_bool(as_set(a[0]).items.insert(copy(a[1])).second); },
+            [](Runtime& rt, Args a, const auto&) { return make_bool(as_set(a[0]).items.insert(rt.copy_value(a[1])).second); },
             {"(set).add(set.element) -> bool", "returns false if it was already present"});
 
         def.method("remove",
@@ -284,7 +284,7 @@ namespace foo
             {
                 return NativeDef::sig({ParamSig{ts.element(r), false}}, bt::Bool, true);
             }),
-            [](Runtime&, Args a, const auto&) { return make_bool(as_set(a[0]).items.erase(a[1]) > 0); },
+            [](Runtime& rt, Args a, const auto&) { return make_bool(as_set(a[0]).items.erase(a[1]) > 0); },
             {"(set).remove(set.element) -> bool", "returns false if it wasn't present"});
 
         def.method("contains",
@@ -292,54 +292,54 @@ namespace foo
             {
                 return NativeDef::sig({ParamSig{ts.element(r), false}}, bt::Bool);
             }),
-            [](Runtime&, Args a, const auto&) { return make_bool(as_set(a[0]).items.contains(a[1])); },
+            [](Runtime& rt, Args a, const auto&) { return make_bool(as_set(a[0]).items.contains(a[1])); },
             {"(set).contains(set.element) -> bool"});
 
         def.method("union", set_binary,
-            [](Runtime&, Args a, const auto&)
+            [](Runtime& rt, Args a, const auto&)
             {
                 Set result;
 
                 for (const auto& x : as_set(a[0]).items)
-                    result.items.insert(copy(x));
+                    result.items.insert(rt.copy_value(x));
                 for (const auto& x : as_set(a[1]).items)
-                    result.items.insert(copy(x));
+                    result.items.insert(rt.copy_value(x));
 
-                return make_value(std::move(result));
+                return rt.create_value(std::move(result));
             },
             {"(set).union(set) -> set", "all elements from both sets"});
 
         def.method("intersect", set_binary,
-            [](Runtime&, Args a, const auto&)
+            [](Runtime& rt, Args a, const auto&)
             {
                 const auto& other = as_set(a[1]).items;
                 Set result;
 
                 for (const auto& x : as_set(a[0]).items)
                     if (other.contains(x))
-                        result.items.insert(copy(x));
+                        result.items.insert(rt.copy_value(x));
 
-                return make_value(std::move(result));
+                return rt.create_value(std::move(result));
             },
             {"(set).intersect(set) -> set", "elements present in both sets"});
 
         def.method("difference", set_binary,
-            [](Runtime&, Args a, const auto&)
+            [](Runtime& rt, Args a, const auto&)
             {
                 const auto& other = as_set(a[1]).items;
                 Set result;
 
                 for (const auto& x : as_set(a[0]).items)
                     if (!other.contains(x))
-                        result.items.insert(copy(x));
+                        result.items.insert(rt.copy_value(x));
 
-                return make_value(std::move(result));
+                return rt.create_value(std::move(result));
             },
             {"(set).difference(set) -> set", "elements in this set but not in the other"});
 
         def.method("is_subset",
             on_kind(TypeKind::Set, [](TypeTable&, TypeId r) { return NativeDef::sig({ParamSig{r, false}}, bt::Bool); }),
-            [](Runtime&, Args a, const auto&)
+            [](Runtime& rt, Args a, const auto&)
             {
                 const auto& other = as_set(a[1]).items;
 
@@ -356,14 +356,14 @@ namespace foo
             {
                 return NativeDef::variadic({ParamSig{ts.element(r), false}}, r);
             }),
-            [](Runtime&, Args a, const auto&)
+            [](Runtime& rt, Args a, const auto&)
             {
                 Set result;
 
                 for (const auto& arg : a)
-                    result.items.insert(copy(arg));
+                    result.items.insert(rt.copy_value(arg));
 
-                return make_value(std::move(result));
+                return rt.create_value(std::move(result));
             },
             {"(set).fromv(set.element...) -> (set)", "build a set from elements, duplicates collapse", "@[int].fromv(1, 2, 3)"});
 
@@ -372,14 +372,14 @@ namespace foo
             {
                 return NativeDef::sig({ParamSig{ts.array_of(ts.element(r)), false}}, r);
             }),
-            [](Runtime&, Args a, const auto&)
+            [](Runtime& rt, Args a, const auto&)
             {
                 Set result;
 
                 for (const auto& x : as_array(a[0]).items)
-                    result.items.insert(copy(x));
+                    result.items.insert(rt.copy_value(x));
 
-                return make_value(std::move(result));
+                return rt.create_value(std::move(result));
             },
             {"(set).from(set.element[]) -> (set)", "build a set from an array, duplicates collapse", "@[int].from([1, 2, 3])"});
 
@@ -389,7 +389,7 @@ namespace foo
             {
                 return NativeDef::sig({}, ts.array_of(ts.element(r)));
             }),
-            [](Runtime&, Args a, const auto&)
+            [](Runtime& rt, Args a, const auto&)
             {
                 const Range& r = expect<Range>(*a[0]);
                 const int64_t count = range_length(r);
@@ -406,7 +406,7 @@ namespace foo
                 for (int64_t i = 0; i < count; i++)
                     result.items.push_back(make_int(lo + i));
 
-                return make_value(std::move(result));
+                return rt.create_value(std::move(result));
             },
             {"(range).to_array() -> int[]", "", "(0..3).to_array()   // [0, 1, 2]"});
 
@@ -429,7 +429,7 @@ namespace foo
                 if (!boxed || boxed->type != requested)
                     return make_void();
 
-                return copy(boxed->v);
+                return rt.copy_value(boxed->v);
             },
             {"T.unbox(any) -> T?", "use to safely convert any to T"});
 
@@ -438,12 +438,12 @@ namespace foo
             {
                 return NativeDef::sig({ParamSig{ts.element(r), false}}, ts.element(r));
             }),
-            [](Runtime&, Args a, const auto&)
+            [](Runtime& rt, Args a, const auto&)
             {
                 if (std::holds_alternative<std::monostate>(a[0]->v))
-                    return copy(a[1]);
+                    return rt.copy_value(a[1]);
 
-                return copy(a[0]);
+                return rt.copy_value(a[0]);
             },
             {"(T?).or(T) -> T", "safe default value for T?", "maybe_int().or(-1)"});
 
@@ -452,12 +452,12 @@ namespace foo
             {
                 return NativeDef::sig({}, ts.element(r));
             }),
-            [](Runtime&, Args a, const auto&)
+            [](Runtime& rt, Args a, const auto&)
             {
                 if (std::holds_alternative<std::monostate>(a[0]->v))
                     throw std::runtime_error{"unwrap failed!"};
 
-                return copy(a[0]);
+                return rt.copy_value(a[0]);
             },
             {"(T?).unwrap() -> T", "force unwrap T?, (throws if none)"});
 
@@ -468,7 +468,7 @@ namespace foo
             },
             [](Runtime& rt, Args a, const auto&) -> ValueRef
             {
-                return make_value(to_string(*a[0], &rt.resolved()));
+                return rt.create_value(to_string(*a[0], &rt.resolved()));
             },
             {"T.to_string() -> string", "convert any value to its string representation"});
 
@@ -485,7 +485,7 @@ namespace foo
 
                 return NativeDef::sig({ParamSig{bt::String, false}}, bt::String, true);
             },
-            [](Runtime&, Args a, const auto&)
+            [](Runtime& rt, Args a, const auto&)
             {
                 const auto& items = as_array(a[0]).items;
                 const std::string& separator = as_string(a[1]);
@@ -518,7 +518,7 @@ namespace foo
 
                 return std::nullopt;
             },
-            [](Runtime&, Args a, const auto&)
+            [](Runtime& rt, Args a, const auto&)
             {
                 if (const auto* map = std::get_if<Map>(&a[0]->v))
                 {
@@ -527,7 +527,7 @@ namespace foo
                     if (it == map->items.end())
                         return make_void();
 
-                    return copy(it->second);
+                    return rt.copy_value(it->second);
                 }
 
                 const int64_t i = as_int(a[1]);
@@ -537,7 +537,7 @@ namespace foo
                     if (i < 0 || static_cast<uint64_t>(i) >= arr->items.size())
                         return make_void();
 
-                    return copy(arr->items[static_cast<size_t>(i)]);
+                    return rt.copy_value(arr->items[static_cast<size_t>(i)]);
                 }
 
                 const std::string& s = as_string(a[0]);
@@ -564,7 +564,7 @@ namespace foo
                         return std::nullopt;
                 }
             },
-            [](Runtime&, Args a, const auto&)
+            [](Runtime& rt, Args a, const auto&)
             {
                 const Value& v = *a[0];
 
@@ -586,9 +586,9 @@ namespace foo
             {
                 return NativeDef::sig({ParamSig{ts.element(r), false}}, bt::Void, true);
             }),
-            [](Runtime&, Args a, const auto&)
+            [](Runtime& rt, Args a, const auto&)
             {
-                as_array(a[0]).items.push_back(copy(a[1]));
+                as_array(a[0]).items.push_back(rt.copy_value(a[1]));
                 return make_void();
             },
             {"(array).push(array.element) -> void"});
@@ -598,7 +598,7 @@ namespace foo
             {
                 return NativeDef::sig({}, ts.optional_of(ts.element(r)), true);
             }),
-            [](Runtime&, Args a, const auto&)
+            [](Runtime& rt, Args a, const auto&)
             {
                 auto& items = as_array(a[0]).items;
 
@@ -621,7 +621,7 @@ namespace foo
 
                 return NativeDef::sig({}, bt::Void, true);
             },
-            [](Runtime&, Args a, const auto&)
+            [](Runtime& rt, Args a, const auto&)
             {
                 if (auto* arr = std::get_if<Array>(&a[0]->v))
                     arr->items.clear();
@@ -645,7 +645,7 @@ namespace foo
 
                 return std::nullopt;
             },
-            [](Runtime&, Args a, const auto&)
+            [](Runtime& rt, Args a, const auto&)
             {
                 if (const auto* m = std::get_if<Map>(&a[0]->v))
                     return make_bool(m->items.contains(a[1]));
@@ -660,7 +660,7 @@ namespace foo
 
         def.method("reverse",
             on_kind(TypeKind::Array, [](TypeTable&, TypeId) { return NativeDef::sig({}, bt::Void, true); }),
-            [](Runtime&, Args a, const auto&)
+            [](Runtime& rt, Args a, const auto&)
             {
                 auto& items = as_array(a[0]).items;
                 std::reverse(items.begin(), items.end());
@@ -670,18 +670,18 @@ namespace foo
 
         def.method("reversed",
             on_kind(TypeKind::Array, [](TypeTable&, TypeId r) { return NativeDef::sig({}, r); }),
-            [](Runtime&, Args a, const auto&)
+            [](Runtime& rt, Args a, const auto&)
             {
-                Array result = as_array(copy(a[0]));
+                Array result = as_array(rt.copy_value(a[0]));
                 std::reverse(result.items.begin(), result.items.end());
-                return make_value(std::move(result));
+                return rt.create_value(std::move(result));
             },
-            {"(T[]).reversed() -> T[]", "returns a reversed copy"});
+            {"(T[]).reversed() -> T[]", "returns a reversed rt.copy_value"});
 
 
 
         def.function("debug::assert", NativeDef::sig({ParamSig{bt::Bool, false}}, bt::Void),
-            [](Runtime&, Args a, const auto&)
+            [](Runtime& rt, Args a, const auto&)
             {
                 if (as_bool(a[0]) == false)
                     throw std::runtime_error("debugging: assertion failed!");
@@ -691,7 +691,7 @@ namespace foo
             {"debug::assert(cond: bool)"});
 
         def.function("debug::assert_eq", NativeDef::sig({ParamSig{bt::Any, false}, ParamSig{bt::Any, false}}, bt::Void),
-            [](Runtime&, Args a, const auto&)
+            [](Runtime& rt, Args a, const auto&)
             {
                 if (*a[0] != *a[1])
                     throw std::runtime_error("debugging: assertion eq failed!");
@@ -712,7 +712,7 @@ namespace foo
                 for (const ValueRef& x : items_of(a[0]))
                     out.items.push_back(invoke_fn(rt, a[1], {x}));
 
-                return make_value(std::move(out));
+                return rt.create_value(std::move(out));
             },
             {"(T[] | range | set).map(fn(T) -> U) -> U[]", "a new array with the function applied to every element",
              "[1, 2, 3].map(|x| x * 2)   // [2, 4, 6]"});
@@ -725,9 +725,9 @@ namespace foo
 
                 for (const ValueRef& x : items_of(a[0]))
                     if (test(rt, a[1], x))
-                        out.items.push_back(copy(x));
+                        out.items.push_back(rt.copy_value(x));
 
-                return make_value(std::move(out));
+                return rt.create_value(std::move(out));
             },
             {"(T[] | range | set).filter(fn(T) -> bool) -> T[]", "the elements the function says yes to",
              "(1..=6).filter(|i| i % 2 == 0)   // [2, 4, 6]"});
@@ -789,7 +789,7 @@ namespace foo
             {
                 for (const ValueRef& x : items_of(a[0]))
                     if (test(rt, a[1], x))
-                        return copy(x);
+                        return rt.copy_value(x);
 
                 return make_void();
             },
@@ -827,7 +827,7 @@ namespace foo
             },
             [](Runtime& rt, Args a, const auto&)
             {
-                ValueRef acc = copy(a[1]);
+                ValueRef acc = rt.copy_value(a[1]);
 
                 for (const ValueRef& x : items_of(a[0]))
                     acc = invoke_fn(rt, a[2], {acc, x});
@@ -847,7 +847,7 @@ namespace foo
 
                 return NativeDef::sig({}, ts.array_of(ts.tuple_of({bt::Int, *e})));
             },
-            [](Runtime&, Args a, const auto&)
+            [](Runtime& rt, Args a, const auto&)
             {
                 Array out;
                 int64_t i = 0;
@@ -856,12 +856,12 @@ namespace foo
                 {
                     Tuple pair;
                     pair.items.push_back(make_int(i++));
-                    pair.items.push_back(copy(x));
+                    pair.items.push_back(rt.copy_value(x));
 
-                    out.items.push_back(make_value(std::move(pair)));
+                    out.items.push_back(rt.create_value(std::move(pair)));
                 }
 
-                return make_value(std::move(out));
+                return rt.create_value(std::move(out));
             },
             {"(T[] | range | set).enumerate() -> (int, T)[]", "pairs of (index, element)",
              "for p in names.enumerate()\n{\n    var (i, name) = p\n}"});
@@ -874,14 +874,14 @@ namespace foo
 
                 return NativeDef::sig({}, ts.array_of(ts.element(receiver)));
             },
-            [](Runtime&, Args a, const auto&)
+            [](Runtime& rt, Args a, const auto&)
             {
                 Array out;
 
                 for (const ValueRef& x : items_of(a[0]))
-                    out.items.push_back(copy(x));
+                    out.items.push_back(rt.copy_value(x));
 
-                return make_value(std::move(out));
+                return rt.create_value(std::move(out));
             },
             {"(set).to_array() -> T[]"});
 
@@ -895,10 +895,10 @@ namespace foo
 
                 return NativeDef::sig({}, ts.optional_of(ts.element(r)));
             }),
-            [](Runtime&, Args a, const auto&)
+            [](Runtime& rt, Args a, const auto&)
             {
                 const auto& items = as_array(a[0]).items;
-                return items.empty() ? make_void() : copy(items.front());
+                return items.empty() ? make_void() : rt.copy_value(items.front());
             },
             {"(T[]).first() -> T?"});
 
@@ -910,10 +910,10 @@ namespace foo
 
                 return NativeDef::sig({}, ts.optional_of(ts.element(r)));
             }),
-            [](Runtime&, Args a, const auto&)
+            [](Runtime& rt, Args a, const auto&)
             {
                 const auto& items = as_array(a[0]).items;
-                return items.empty() ? make_void() : copy(items.back());
+                return items.empty() ? make_void() : rt.copy_value(items.back());
             },
             {"(T[]).last() -> T?"});
 
@@ -932,7 +932,7 @@ namespace foo
                         return std::nullopt;
                 }
             },
-            [](Runtime&, Args a, const auto&)
+            [](Runtime& rt, Args a, const auto&)
             {
                 const Value& v = *a[0];
 
@@ -954,7 +954,7 @@ namespace foo
             {
                 return NativeDef::sig({ParamSig{ts.element(r), false}}, ts.optional_of(bt::Int));
             }),
-            [](Runtime&, Args a, const auto&)
+            [](Runtime& rt, Args a, const auto&)
             {
                 const auto& items = as_array(a[0]).items;
 
@@ -971,16 +971,16 @@ namespace foo
             {
                 return NativeDef::sig({ParamSig{bt::Int, false}, ParamSig{bt::Int, false}}, r);
             }),
-            [](Runtime&, Args a, const auto&)
+            [](Runtime& rt, Args a, const auto&)
             {
                 const auto& items = as_array(a[0]).items;
                 const auto [from, to] = clamp_range(as_int(a[1]), as_int(a[2]), items.size());
 
                 Array out;
                 for (size_t i = from; i < to; i++)
-                    out.items.push_back(copy(items[i]));
+                    out.items.push_back(rt.copy_value(items[i]));
 
-                return make_value(std::move(out));
+                return rt.create_value(std::move(out));
             },
             {"(T[]).slice(from: int, to: int) -> T[]", "elements from..to, out of range is cut off"});
 
@@ -989,16 +989,16 @@ namespace foo
             {
                 return NativeDef::sig({ParamSig{bt::Int, false}}, r);
             }),
-            [](Runtime&, Args a, const auto&)
+            [](Runtime& rt, Args a, const auto&)
             {
                 const auto& items = as_array(a[0]).items;
                 const auto [from, to] = clamp_range(0, as_int(a[1]), items.size());
 
                 Array out;
                 for (size_t i = from; i < to; i++)
-                    out.items.push_back(copy(items[i]));
+                    out.items.push_back(rt.copy_value(items[i]));
 
-                return make_value(std::move(out));
+                return rt.create_value(std::move(out));
             },
             {"(T[]).take(n: int) -> T[]", "the first n elements"});
 
@@ -1007,16 +1007,16 @@ namespace foo
             {
                 return NativeDef::sig({ParamSig{bt::Int, false}}, r);
             }),
-            [](Runtime&, Args a, const auto&)
+            [](Runtime& rt, Args a, const auto&)
             {
                 const auto& items = as_array(a[0]).items;
                 const auto [from, to] = clamp_range(as_int(a[1]), static_cast<int64_t>(items.size()), items.size());
 
                 Array out;
                 for (size_t i = from; i < to; i++)
-                    out.items.push_back(copy(items[i]));
+                    out.items.push_back(rt.copy_value(items[i]));
 
-                return make_value(std::move(out));
+                return rt.create_value(std::move(out));
             },
             {"(T[]).skip(n: int) -> T[]", "everything after the first n elements"});
 
@@ -1025,16 +1025,16 @@ namespace foo
             {
                 return NativeDef::sig({}, r);
             }),
-            [](Runtime&, Args a, const auto&)
+            [](Runtime& rt, Args a, const auto&)
             {
                 std::set<ValueRef, ValueRefCmp> seen;
                 Array out;
 
                 for (const ValueRef& x : as_array(a[0]).items)
                     if (seen.insert(x).second)
-                        out.items.push_back(copy(x));
+                        out.items.push_back(rt.copy_value(x));
 
-                return make_value(std::move(out));
+                return rt.create_value(std::move(out));
             },
             {"(T[]).unique() -> T[]", "removes duplicates, keeps the first of each"});
 
@@ -1043,7 +1043,7 @@ namespace foo
             {
                 return NativeDef::sig({}, bt::Void, true);
             }),
-            [](Runtime&, Args a, const auto&)
+            [](Runtime& rt, Args a, const auto&)
             {
                 auto& items = as_array(a[0]).items;
 
@@ -1059,19 +1059,19 @@ namespace foo
             {
                 return NativeDef::sig({}, r);
             }),
-            [](Runtime&, Args a, const auto&)
+            [](Runtime& rt, Args a, const auto&)
             {
                 Array out;
 
                 for (const ValueRef& x : as_array(a[0]).items)
-                    out.items.push_back(copy(x));
+                    out.items.push_back(rt.copy_value(x));
 
                 std::stable_sort(out.items.begin(), out.items.end(),
                     [](const ValueRef& x, const ValueRef& y) { return *x < *y; });
 
-                return make_value(std::move(out));
+                return rt.create_value(std::move(out));
             },
-            {"(T[]).sorted() -> T[]", "a sorted copy"});
+            {"(T[]).sorted() -> T[]", "a sorted rt.copy_value"});
 
         def.method("sort_by",
             on_kind(TypeKind::Array, [](TypeTable& ts, TypeId r) -> std::optional<FunctionSig>
@@ -1098,11 +1098,11 @@ namespace foo
                 Array out;
 
                 for (const ValueRef& x : ordered_by(rt, as_array(a[0]).items, a[1]))
-                    out.items.push_back(copy(x));
+                    out.items.push_back(rt.copy_value(x));
 
-                return make_value(std::move(out));
+                return rt.create_value(std::move(out));
             },
-            {"(T[]).sorted_by(fn(T) -> K) -> T[]", "a copy sorted by the key the function gives"});
+            {"(T[]).sorted_by(fn(T) -> K) -> T[]", "a rt.copy_value sorted by the key the function gives"});
 
         def.method("sum",
             [](TypeTable& ts, TypeId r) -> std::optional<FunctionSig>
@@ -1114,7 +1114,7 @@ namespace foo
 
                 return NativeDef::sig({}, *e);
             },
-            [](Runtime&, Args a, const FunctionSig& sig)
+            [](Runtime& rt, Args a, const FunctionSig& sig)
             {
                 const auto& items = as_array(a[0]).items;
 
@@ -1148,7 +1148,7 @@ namespace foo
         };
 
         def.method("min", number_array_extreme,
-            [](Runtime&, Args a, const auto&)
+            [](Runtime& rt, Args a, const auto&)
             {
                 const auto& items = as_array(a[0]).items;
 
@@ -1161,12 +1161,12 @@ namespace foo
                     if (*x < *best)
                         best = x;
 
-                return copy(best);
+                return rt.copy_value(best);
             },
             {"(int[] | float[]).min() -> T?", "none when the array is empty"});
 
         def.method("max", number_array_extreme,
-            [](Runtime&, Args a, const auto&)
+            [](Runtime& rt, Args a, const auto&)
             {
                 const auto& items = as_array(a[0]).items;
 
@@ -1179,7 +1179,7 @@ namespace foo
                     if (*x > *best)
                         best = x;
 
-                return copy(best);
+                return rt.copy_value(best);
             },
             {"(int[] | float[]).max() -> T?", "none when the array is empty"});
 
@@ -1195,12 +1195,12 @@ namespace foo
 
         def.method("is_some",
             [=](TypeTable& ts, TypeId r) { return optional_sig(ts, r, [](TypeTable&, TypeId) { return NativeDef::sig({}, bt::Bool); }); },
-            [](Runtime&, Args a, const auto&) { return make_bool(!is_none(a[0])); },
+            [](Runtime& rt, Args a, const auto&) { return make_bool(!is_none(a[0])); },
             {"(T?).is_some() -> bool"});
 
         def.method("is_none",
             [=](TypeTable& ts, TypeId r) { return optional_sig(ts, r, [](TypeTable&, TypeId) { return NativeDef::sig({}, bt::Bool); }); },
-            [](Runtime&, Args a, const auto&) { return make_bool(is_none(a[0])); },
+            [](Runtime& rt, Args a, const auto&) { return make_bool(is_none(a[0])); },
             {"(T?).is_none() -> bool"});
 
         def.generic_method("map",
@@ -1246,7 +1246,7 @@ namespace foo
                 if (is_none(a[0]))
                     return invoke_fn(rt, a[1], {});
 
-                return copy(a[0]);
+                return rt.copy_value(a[0]);
             },
             {"(T?).or_else(fn() -> T) -> T", "like or(), but the default is only computed when needed",
              "cache.at(key).or_else(|| load(key))"});
@@ -1257,14 +1257,14 @@ namespace foo
             {
                 return NativeDef::sig({}, ts.array_of(ts.key(r)));
             }),
-            [](Runtime&, Args a, const auto&)
+            [](Runtime& rt, Args a, const auto&)
             {
                 Array out;
 
                 for (const auto& entry : as_map(a[0]).items)
-                    out.items.push_back(copy(entry.first));
+                    out.items.push_back(rt.copy_value(entry.first));
 
-                return make_value(std::move(out));
+                return rt.create_value(std::move(out));
             },
             {"(map).keys() -> K[]"});
 
@@ -1273,14 +1273,14 @@ namespace foo
             {
                 return NativeDef::sig({}, ts.array_of(ts.value(r)));
             }),
-            [](Runtime&, Args a, const auto&)
+            [](Runtime& rt, Args a, const auto&)
             {
                 Array out;
 
                 for (const auto& entry : as_map(a[0]).items)
-                    out.items.push_back(copy(entry.second));
+                    out.items.push_back(rt.copy_value(entry.second));
 
-                return make_value(std::move(out));
+                return rt.create_value(std::move(out));
             },
             {"(map).values() -> V[]"});
 
@@ -1289,20 +1289,20 @@ namespace foo
             {
                 return NativeDef::sig({}, ts.array_of(ts.tuple_of({ts.key(r), ts.value(r)})));
             }),
-            [](Runtime&, Args a, const auto&)
+            [](Runtime& rt, Args a, const auto&)
             {
                 Array out;
 
                 for (const auto& entry : as_map(a[0]).items)
                 {
                     Tuple pair;
-                    pair.items.push_back(copy(entry.first));
-                    pair.items.push_back(copy(entry.second));
+                    pair.items.push_back(rt.copy_value(entry.first));
+                    pair.items.push_back(rt.copy_value(entry.second));
 
-                    out.items.push_back(make_value(std::move(pair)));
+                    out.items.push_back(rt.create_value(std::move(pair)));
                 }
 
-                return make_value(std::move(out));
+                return rt.create_value(std::move(out));
             },
             {"(map).entries() -> (K, V)[]", "pairs of (key, value)",
              "for e in ages.entries()\n{\n    var (name, age) = e\n}"});
@@ -1312,12 +1312,12 @@ namespace foo
             {
                 return NativeDef::sig({ParamSig{ts.key(r), false}, ParamSig{ts.value(r), false}}, ts.value(r));
             }),
-            [](Runtime&, Args a, const auto&)
+            [](Runtime& rt, Args a, const auto&)
             {
                 const auto& items = as_map(a[0]).items;
                 const auto it = items.find(a[1]);
 
-                return copy(it == items.end() ? a[2] : it->second);
+                return rt.copy_value(it == items.end() ? a[2] : it->second);
             },
             {"(map).get_or(key: K, default: V) -> V"});
 
@@ -1341,19 +1341,19 @@ namespace foo
         };
 
         def.method("trim", string_method({}, bt::String),
-            [](Runtime&, Args a, const auto&) { return make_string(std::string(trim(as_string(a[0])))); },
+            [](Runtime& rt, Args a, const auto&) { return make_string(std::string(trim(as_string(a[0])))); },
             {"(string).trim() -> string", "removes spaces and newlines on both sides"});
 
         def.method("trim_start", string_method({}, bt::String),
-            [](Runtime&, Args a, const auto&) { return make_string(std::string(left_trim(as_string(a[0])))); },
+            [](Runtime& rt, Args a, const auto&) { return make_string(std::string(left_trim(as_string(a[0])))); },
             {"(string).trim_start() -> string"});
 
         def.method("trim_end", string_method({}, bt::String),
-            [](Runtime&, Args a, const auto&) { return make_string(std::string(right_trim(as_string(a[0])))); },
+            [](Runtime& rt, Args a, const auto&) { return make_string(std::string(right_trim(as_string(a[0])))); },
             {"(string).trim_end() -> string"});
 
         def.method("upper", string_method({}, bt::String),
-            [](Runtime&, Args a, const auto&)
+            [](Runtime& rt, Args a, const auto&)
             {
                 std::string s = as_string(a[0]);
 
@@ -1365,7 +1365,7 @@ namespace foo
             {"(string).upper() -> string", "ASCII only"});
 
         def.method("lower", string_method({}, bt::String),
-            [](Runtime&, Args a, const auto&)
+            [](Runtime& rt, Args a, const auto&)
             {
                 std::string s = as_string(a[0]);
 
@@ -1377,19 +1377,19 @@ namespace foo
             {"(string).lower() -> string", "ASCII only"});
 
         def.method("starts_with", string_method({bt::String}, bt::Bool),
-            [](Runtime&, Args a, const auto&) { return make_bool(as_string(a[0]).starts_with(as_string(a[1]))); },
+            [](Runtime& rt, Args a, const auto&) { return make_bool(as_string(a[0]).starts_with(as_string(a[1]))); },
             {"(string).starts_with(prefix: string) -> bool"});
 
         def.method("ends_with", string_method({bt::String}, bt::Bool),
-            [](Runtime&, Args a, const auto&) { return make_bool(as_string(a[0]).ends_with(as_string(a[1]))); },
+            [](Runtime& rt, Args a, const auto&) { return make_bool(as_string(a[0]).ends_with(as_string(a[1]))); },
             {"(string).ends_with(suffix: string) -> bool"});
 
         def.method("contains", string_method({bt::String}, bt::Bool),
-            [](Runtime&, Args a, const auto&) { return make_bool(as_string(a[0]).find(as_string(a[1])) != std::string::npos); },
+            [](Runtime& rt, Args a, const auto&) { return make_bool(as_string(a[0]).find(as_string(a[1])) != std::string::npos); },
             {"(string).contains(part: string) -> bool"});
 
         def.method("index_of", string_method({bt::String}, types.optional_of(bt::Int)),
-            [](Runtime&, Args a, const auto&)
+            [](Runtime& rt, Args a, const auto&)
             {
                 const size_t at = as_string(a[0]).find(as_string(a[1]));
 
@@ -1401,7 +1401,7 @@ namespace foo
             {"(string).index_of(part: string) -> int?"});
 
         def.method("slice", string_method({bt::Int, bt::Int}, bt::String),
-            [](Runtime&, Args a, const auto&)
+            [](Runtime& rt, Args a, const auto&)
             {
                 const std::string& s = as_string(a[0]);
                 const auto [from, to] = clamp_range(as_int(a[1]), as_int(a[2]), s.size());
@@ -1411,7 +1411,7 @@ namespace foo
             {"(string).slice(from: int, to: int) -> string", "characters from..to, out of range is cut off"});
 
         def.method("split", string_method({bt::String}, types.array_of(bt::String)),
-            [](Runtime&, Args a, const auto&)
+            [](Runtime& rt, Args a, const auto&)
             {
                 const std::string& s = as_string(a[0]);
                 const std::string& separator = as_string(a[1]);
@@ -1423,7 +1423,7 @@ namespace foo
                     for (char c : s)
                         out.items.push_back(make_string(std::string(1, c)));
 
-                    return make_value(std::move(out));
+                    return rt.create_value(std::move(out));
                 }
 
                 size_t start = 0;
@@ -1442,13 +1442,13 @@ namespace foo
                     start = at + separator.size();
                 }
 
-                return make_value(std::move(out));
+                return rt.create_value(std::move(out));
             },
             {"(string).split(separator: string) -> string[]", "an empty separator gives every character",
              "\"a,b,c\".split(\",\")   // [\"a\", \"b\", \"c\"]"});
 
         def.method("lines", string_method({}, types.array_of(bt::String)),
-            [](Runtime&, Args a, const auto&)
+            [](Runtime& rt, Args a, const auto&)
             {
                 const std::string& s = as_string(a[0]);
 
@@ -1471,24 +1471,24 @@ namespace foo
                     start = end + 1;
                 }
 
-                return make_value(std::move(out));
+                return rt.create_value(std::move(out));
             },
             {"(string).lines() -> string[]", "splits on newlines, \\r\\n too"});
 
         def.method("chars", string_method({}, types.array_of(bt::String)),
-            [](Runtime&, Args a, const auto&)
+            [](Runtime& rt, Args a, const auto&)
             {
                 Array out;
 
                 for (char c : as_string(a[0]))
                     out.items.push_back(make_string(std::string(1, c)));
 
-                return make_value(std::move(out));
+                return rt.create_value(std::move(out));
             },
             {"(string).chars() -> string[]"});
 
         def.method("replace", string_method({bt::String, bt::String}, bt::String),
-            [](Runtime&, Args a, const auto&)
+            [](Runtime& rt, Args a, const auto&)
             {
                 const std::string& s = as_string(a[0]);
                 const std::string& from = as_string(a[1]);
@@ -1520,7 +1520,7 @@ namespace foo
             {"(string).replace(from: string, to: string) -> string", "replaces every occurrence"});
 
         def.method("repeat", string_method({bt::Int}, bt::String),
-            [](Runtime&, Args a, const auto&)
+            [](Runtime& rt, Args a, const auto&)
             {
                 const int64_t count = as_int(a[1]);
                 const std::string& s = as_string(a[0]);
@@ -1538,7 +1538,7 @@ namespace foo
             {"(string).repeat(n: int) -> string"});
 
         def.method("to_int", string_method({}, types.optional_of(bt::Int)),
-            [](Runtime&, Args a, const auto&)
+            [](Runtime& rt, Args a, const auto&)
             {
                 const std::string& s = as_string(a[0]);
                 int64_t value = 0;
@@ -1553,7 +1553,7 @@ namespace foo
             {"(string).to_int() -> int?", "none when it is not a whole number", "\"42\".to_int().or(0)"});
 
         def.method("to_float", string_method({}, types.optional_of(bt::Float)),
-            [](Runtime&, Args a, const auto&)
+            [](Runtime& rt, Args a, const auto&)
             {
                 const std::string& s = as_string(a[0]);
 
@@ -1576,7 +1576,7 @@ namespace foo
         const std::vector<TypeId> numbers = {bt::Int, bt::Float};
 
         def.method("abs", self_method(numbers),
-            [](Runtime&, Args a, const auto&) -> ValueRef
+            [](Runtime& rt, Args a, const auto&) -> ValueRef
             {
                 if (is_int_value(a[0]))
                 {
@@ -1589,7 +1589,7 @@ namespace foo
             {"(int | float).abs() -> int | float", "", "(-5).abs()   // careful: -5.abs() is -(5.abs())"});
 
         def.method("sign", self_method(numbers),
-            [](Runtime&, Args a, const auto&) -> ValueRef
+            [](Runtime& rt, Args a, const auto&) -> ValueRef
             {
                 if (is_int_value(a[0]))
                 {
@@ -1603,7 +1603,7 @@ namespace foo
             {"(int | float).sign() -> int | float", "-1, 0 or 1"});
 
         def.method("min", self_method(numbers, 1),
-            [](Runtime&, Args a, const auto&) -> ValueRef
+            [](Runtime& rt, Args a, const auto&) -> ValueRef
             {
                 if (is_int_value(a[0]))
                     return make_int(std::min(as_int(a[0]), as_int(a[1])));
@@ -1613,7 +1613,7 @@ namespace foo
             {"(int | float).min(other) -> int | float", "the smaller of the two"});
 
         def.method("max", self_method(numbers, 1),
-            [](Runtime&, Args a, const auto&) -> ValueRef
+            [](Runtime& rt, Args a, const auto&) -> ValueRef
             {
                 if (is_int_value(a[0]))
                     return make_int(std::max(as_int(a[0]), as_int(a[1])));
@@ -1623,7 +1623,7 @@ namespace foo
             {"(int | float).max(other) -> int | float", "the bigger of the two"});
 
         def.method("clamp", self_method(numbers, 2),
-            [](Runtime&, Args a, const auto&) -> ValueRef
+            [](Runtime& rt, Args a, const auto&) -> ValueRef
             {
                 if (is_int_value(a[0]))
                 {
@@ -1647,7 +1647,7 @@ namespace foo
             {"(int | float).clamp(lo, hi) -> int | float", "", "health.clamp(0, 100)"});
 
         def.method("pow", self_method(numbers, 1),
-            [](Runtime&, Args a, const auto&) -> ValueRef
+            [](Runtime& rt, Args a, const auto&) -> ValueRef
             {
                 if (!is_int_value(a[0]))
                     return make_float(std::pow(as_float(a[0]), as_float(a[1])));
@@ -1673,11 +1673,11 @@ namespace foo
             {"(int | float).pow(exponent) -> int | float", "int pow wraps around on overflow"});
 
         def.method("to_float", self_method({bt::Int}, 0, bt::Float),
-            [](Runtime&, Args a, const auto&) { return make_float(static_cast<double>(as_int(a[0]))); },
+            [](Runtime& rt, Args a, const auto&) { return make_float(static_cast<double>(as_int(a[0]))); },
             {"(int).to_float() -> float"});
 
         def.method("to_int", self_method({bt::Float}, 0, bt::Int),
-            [](Runtime&, Args a, const auto&)
+            [](Runtime& rt, Args a, const auto&)
             {
                 const double v = as_float(a[0]);
 
@@ -1689,11 +1689,11 @@ namespace foo
             {"(float).to_int() -> int", "cuts off the decimals (3.9 becomes 3, -3.9 becomes -3)"});
 
         def.method("is_nan", self_method({bt::Float}, 0, bt::Bool),
-            [](Runtime&, Args a, const auto&) { return make_bool(std::isnan(as_float(a[0]))); },
+            [](Runtime& rt, Args a, const auto&) { return make_bool(std::isnan(as_float(a[0]))); },
             {"(float).is_nan() -> bool"});
 
         def.method("lerp", self_method({bt::Float}, 2),
-            [](Runtime&, Args a, const auto&)
+            [](Runtime& rt, Args a, const auto&)
             {
                 const double from = as_float(a[0]);
                 return make_float(from + (as_float(a[1]) - from) * as_float(a[2]));
@@ -1715,22 +1715,22 @@ namespace foo
         for (const FloatFn& f : float_fns)
         {
             def.method(f.name, self_method({bt::Float}),
-                [fn = f.fn](Runtime&, Args a, const auto&) { return make_float(fn(as_float(a[0]))); },
+                [fn = f.fn](Runtime& rt, Args a, const auto&) { return make_float(fn(as_float(a[0]))); },
                 {std::string("(float).") + f.name + "() -> float"});
         }
 
 
 
         def.function("math::pi", NativeDef::sig({}, bt::Float),
-            [](Runtime&, Args, const auto&) { return make_float(std::numbers::pi); },
+            [](Runtime& rt, Args, const auto&) { return make_float(std::numbers::pi); },
             {"math::pi() -> float"});
 
         def.function("math::e", NativeDef::sig({}, bt::Float),
-            [](Runtime&, Args, const auto&) { return make_float(std::numbers::e); },
+            [](Runtime& rt, Args, const auto&) { return make_float(std::numbers::e); },
             {"math::e() -> float"});
 
         def.function("math::atan2", NativeDef::sig({ParamSig{bt::Float, false}, ParamSig{bt::Float, false}}, bt::Float),
-            [](Runtime&, Args a, const auto&) { return make_float(std::atan2(as_float(a[0]), as_float(a[1]))); },
+            [](Runtime& rt, Args a, const auto&) { return make_float(std::atan2(as_float(a[0]), as_float(a[1]))); },
             {"math::atan2(y: float, x: float) -> float"});
     }
 }
