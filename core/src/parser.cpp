@@ -38,6 +38,7 @@ namespace foo
 
         constexpr BinaryOpInfo binary_ops[] = {
             {"=",   Op::Assign,         assign_bp, 1},
+            {"&=",  Op::Rebind,         assign_bp, 1},
             {"..",  Op::Range,          4, 5},
             {"..=", Op::RangeInclusive, 4, 5},
             {"||",  Op::Or,             6, 7},
@@ -292,10 +293,13 @@ namespace foo
             ast::Param parse_param()
             {
                 ast::Param param;
-                param.reffed = accept("ref");
-
                 const size_t start = begin();
+
+                param.reffed = accept("&");
                 param.name = ident("parameter name");
+
+                if (param.reffed && param.name != "self")
+                    error_at(since(start), "only 'self' can be written as '&self', write the type as '&T' for other parameters");
 
                 if (accept(":"))
                     param.type = parse_type();
@@ -681,6 +685,13 @@ namespace foo
                     ast::ExprPtr operand = parse_expr(unary_bp);
                     return node<ast::Expr>(
                         ast::Unary{tok.text == "-" ? ast::UnaryOp::Neg : ast::UnaryOp::Not, std::move(operand)}, start);
+                }
+
+                if (tok.text == "&")
+                {
+                    bump();
+                    ast::ExprPtr operand = parse_expr(unary_bp);
+                    return node<ast::Expr>(ast::Unary{ast::UnaryOp::Ref, std::move(operand)}, start);
                 }
 
                 if (accept("["))

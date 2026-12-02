@@ -28,6 +28,7 @@ namespace foo
         {
             case UnaryOp::Neg:      return "-";
             case UnaryOp::Not:      return "!";
+            case UnaryOp::Ref:      return "&";
             case UnaryOp::Copy:     return "^";
         }
         return "?";
@@ -42,7 +43,9 @@ namespace foo
             case BinaryOp::Mul:         return "*";
             case BinaryOp::Div:         return "/";
             case BinaryOp::Mod:         return "%";
+
             case BinaryOp::Eq:          return "==";
+
 
             case BinaryOp::Identical:       return "===";
             case BinaryOp::NotIdentical:    return "!==";
@@ -54,7 +57,10 @@ namespace foo
             case BinaryOp::GreaterEq:   return ">=";
             case BinaryOp::And:         return "&&";
             case BinaryOp::Or:          return "||";
+
+            case BinaryOp::Rebind:      return "&=";
             case BinaryOp::Assign:      return "=";
+
             case BinaryOp::Range:               return "..";
             case BinaryOp::RangeInclusive:      return "..=";
         }
@@ -107,7 +113,7 @@ namespace foo
             const auto& param = signature.params[i];
 
             if (param.reffed)
-                out += "ref ";
+                out += '&';
 
             out += param.name;
 
@@ -260,7 +266,8 @@ namespace foo
 
             [&](const Lambda& n)
                 {
-                std::string out = n.reffed ? "ref |" : "|";
+                    std::string out = "|";
+
                     for (size_t i = 0; i < n.params.size(); i++)
                     {
                         if (i)

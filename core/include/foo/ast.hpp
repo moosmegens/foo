@@ -362,14 +362,12 @@ namespace foo::ast
         TypeExprPtr return_type;
         Block body;
 
-        bool reffed = false;
 
         bool operator==(const Lambda& other) const
         {
             return params == other.params
                 && ptr_equal(return_type, other.return_type)
-                && body == other.body
-                && reffed == other.reffed;;
+                && body == other.body;
         }
     };
 
@@ -481,12 +479,10 @@ namespace foo::ast
     struct Return
     {
         ExprPtr value{}; /* can be null */
-        bool reffed = false;
 
         bool operator==(const Return& other) const
         {
-            return ptr_equal(value, other.value)
-                && this->reffed == other.reffed;
+            return ptr_equal(value, other.value);
         }
     };
 
@@ -520,14 +516,12 @@ namespace foo::ast
     struct ForIn
     {
         std::string variable_name;
-        bool reffed;
         ExprPtr iterable;
         StmtPtr body;
 
         bool operator==(const ForIn& other) const
         {
             return variable_name == other.variable_name
-                && reffed == other.reffed
                 && ptr_equal(iterable, other.iterable)
                 && ptr_equal(body, other.body);
         }
@@ -537,7 +531,6 @@ namespace foo::ast
     {
         ExprPtr expr;
         std::string variable_name;
-        bool reffed;
         StmtPtr good_branch;
         StmtPtr bad_branch{}; // can be null ofc
 
@@ -546,7 +539,6 @@ namespace foo::ast
         {
             return ptr_equal(expr, other.expr)
                 && variable_name == other.variable_name
-                && reffed == other.reffed
                 && ptr_equal(good_branch, other.good_branch)
                 && ptr_equal(bad_branch, other.bad_branch);
         }
