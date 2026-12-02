@@ -16,7 +16,8 @@ namespace foo
         return std::holds_alternative<Array>(s) || std::holds_alternative<Tuple>(s)
             || std::holds_alternative<Map>(s) || std::holds_alternative<Set>(s)
             || std::holds_alternative<Struct>(s) || std::holds_alternative<Boxed>(s)
-            || std::holds_alternative<Closure>(s) || std::holds_alternative<Cell>(s);
+            || std::holds_alternative<Closure>(s) || std::holds_alternative<Cell>(s)
+            || std::holds_alternative<Ref>(s);
     }
 
     void for_each_child(const Value& value, const std::function<void(const ValueRef&)>& visit)
@@ -30,6 +31,7 @@ namespace foo
             [&](const Boxed& b)     { visit(b.v); },
             [&](const Cell& c)      { visit(c.v); },
             [&](const Closure& c)   { for (const ValueRef& e : *c.captured) visit(e); },
+            [&](const Ref& r)       { visit(r.target); },
             [](const auto&) {}
         }, value.v);
     }
@@ -160,6 +162,7 @@ namespace foo
             }
 
             Ord cmp(const Cell& a, const Cell& b) { return cmp_ref(a.v, b.v); }
+            Ord cmp(const Ref& a, const Ref& b) { return cmp_ref(a.target, b.target); }
 
             Ord cmp(const Closure& a, const Closure& b)
             {
@@ -269,6 +272,7 @@ namespace foo
                 [&](const Rc<Native>&)      { o += "<native>"; },
                 [&](const Boxed& b)         { show(o, *b.v, nested, names, path); },
                 [&](const Cell& c)          { show(o, *c.v, nested, names, path); },
+                [&](const Ref& r)           { show(o, *r.target, nested, names, path); },
                 [&](const Closure&)         { o += "<fn>"; }
             }, v.v);
         }

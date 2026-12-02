@@ -105,6 +105,7 @@ namespace foo::resolving
                 case TypeKind::Array:    return types.array_of(element);
                 case TypeKind::Set:      return types.set_of(element);
                 case TypeKind::Range:    return types.range_of(element);
+                case TypeKind::Ref:      return types.ref_of(element);
                 default:                 return types.optional_of(element);
             }
         }
@@ -151,6 +152,7 @@ namespace foo::resolving
             case TypeKind::Optional:
             case TypeKind::Set:
             case TypeKind::Range:
+            case TypeKind::Ref:
                 return contains_infer(types, types.element(type));
 
             case TypeKind::Map:
@@ -163,6 +165,15 @@ namespace foo::resolving
             default:
                 return false;
         }
+    }
+
+    bool assignable_decayed(const ResolveOutput& out, TypeId to, TypeId from)
+    {
+        if (assignable(out, to, from))
+            return true;
+
+        const TypeTable& types = out.type_table;
+        return types.kind(from) == TypeKind::Ref && assignable(out, to, types.element(from));
     }
 
     std::optional<TypeId> fill_holes(TypeTable& types, TypeId pattern, TypeId actual)
@@ -202,6 +213,7 @@ namespace foo::resolving
             case TypeKind::Array:
             case TypeKind::Set:
             case TypeKind::Range:
+            case TypeKind::Ref:
             {
                 const auto element = fill_holes(types, types.element(pattern), types.element(actual));
                 return element ? std::optional<TypeId>(with_element(types, pattern_kind, *element)) : std::nullopt;

@@ -590,6 +590,8 @@ namespace foo
             {
                 FunctionSig sig;
 
+                sig.self_by_ref = is_method && signature.params[0].reffed;
+
                 for (size_t i = is_method ? 1 : 0; i < signature.params.size(); i++)
                 {
                     const ast::Param& param = signature.params[i];
@@ -658,6 +660,12 @@ namespace foo
                     {
                         error(site.file, code.decl->target->span, "cannot write code for an interface, use 'code T as "
                             + name_of(code.target) + "' to implement it");
+                        code.target = BaseTypes::Error;
+                    }
+                    else if (code.target != BaseTypes::Error && types.kind(code.target) == TypeKind::Ref)
+                    {
+                        error(site.file, code.decl->target->span, "cannot write code for a reference, write it for '"
+                            + name_of(types.element(code.target)) + "' instead");
                         code.target = BaseTypes::Error;
                     }
 

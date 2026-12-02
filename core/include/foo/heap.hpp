@@ -28,6 +28,10 @@ namespace foo
 
         size_t tracked() const;
 
+        ValueRef duplicate(const ValueRef& value);
+
+        void track(const ValueRef& value);
+
         void set_threshold(size_t count) { _minimum = _threshold = count; }
 
     private:

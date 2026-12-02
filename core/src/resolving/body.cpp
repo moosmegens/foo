@@ -118,7 +118,11 @@ namespace foo::resolving
 
                     if (info.is_method)
                     {
-                        declare_local("self", info.owner_type, decl.signature.params[0].span);
+                        const TypeId self_type = info.sig.self_by_ref && info.owner_type != BaseTypes::Error
+                            ? types().ref_of(info.owner_type)
+                            : info.owner_type;
+
+                        declare_local("self", self_type, decl.signature.params[0].span);
                         first_param = 1;
                     }
 
@@ -177,16 +181,46 @@ namespace foo::resolving
 
             TypeId resolve_type(const ast::TypeExprPtr& type, TypeCtx ctx = {}) { return _env.types.resolve(type, _site, ctx); }
 
-            bool assignable(TypeId to, TypeId from) const { return resolving::assignable(_out, to, from); }
+            bool assignable(TypeId to, TypeId from) const { return resolving::assignable_decayed(_out, to, from); }
 
             void expect_assignable(TypeId to, TypeId from, const SourceSpan& span)
             {
-                if (!assignable(to, from))
-                    error(span, "type mismatch: cannot assign '" + type_name(from) + "' to '" + type_name(to) + "'");
+                if (assignable(to, from))
+                    return;
+
+                std::string message = "type mismatch: cannot assign '" + type_name(from) + "' to '" + type_name(to) + "'";
+
+                if (types().kind(to) == TypeKind::Ref && assignable(types().element(to), from))
+                    message += ", write '&' in front to take a reference";
+
+                error(span, std::move(message));
             }
 
             bool is_struct_type(TypeId type) const { return type != EmptyType && types().kind(type) == TypeKind::Struct; }
             bool is_function_type(TypeId type) const { return type != EmptyType && types().kind(type) == TypeKind::Function; }
+
+            TypeId decay(TypeId type) const
+            {
+                return type != EmptyType && types().kind(type) == TypeKind::Ref ? types().element(type) : type;
+            }
+
+            bool is_ref_typed(const ast::Expr& expr) const
+            {
+                const auto it = _out.exprs.find(&expr);
+                return it != _out.exprs.end() && it->second.type != EmptyType
+                    && types().kind(it->second.type) == TypeKind::Ref;
+            }
+
+            static bool is_explicit_ref(const ast::Expr& expr)
+            {
+                const auto* unary = std::get_if<ast::Unary>(&expr.kind);
+                return unary && unary->op == ast::UnaryOp::Ref;
+            }
+
+            TypeId stored_type(const ast::Expr& expr, TypeId type) const
+            {
+                return is_explicit_ref(expr) ? type : decay(type);
+            }
 
             StructInfo& struct_of_type(TypeId type) { return _out.structs[static_cast<size_t>(types().struct_id(type))]; }
             FunctionInfo& function_at(FunctionId id) { return _out.functions[static_cast<size_t>(id)]; }
@@ -328,11 +362,11 @@ namespace foo::resolving
                     const TypeId init_type = resolve_expr(*var.init, has_hole ? EmptyType : written_type);
 
                     if (written_type == EmptyType)
-                        type = init_type;
+                        type = stored_type(*var.init, init_type);
                     else
                     {
                         if (has_hole)
-                            type = infer_type(written_type, init_type, var.init->span);
+                            type = infer_type(written_type, stored_type(*var.init, init_type), var.init->span);
 
                         expect_assignable(type, init_type, var.init->span);
                     }
@@ -425,7 +459,7 @@ namespace foo::resolving
 
             void resolve_for_in(const ast::ForIn& stmt, const SourceSpan& span)
             {
-                const TypeId iterable_type = resolve_expr(*stmt.iterable);
+                const TypeId iterable_type = decay(resolve_expr(*stmt.iterable));
 
                 TypeId element = BaseTypes::Error;
 
@@ -454,7 +488,7 @@ namespace foo::resolving
 
             void resolve_check(const ast::Check& check, const SourceSpan& span)
             {
-                const TypeId expr_type = resolve_expr(*check.expr);
+                const TypeId expr_type = decay(resolve_expr(*check.expr));
                 TypeId inner_type = BaseTypes::Error;
 
                 if (expr_type != BaseTypes::Error)
@@ -499,7 +533,7 @@ namespace foo::resolving
                     },
                     [&](const ast::PatPlace& n)
                     {
-                        const TypeId place_type = resolve_expr(*n.place);
+                        const TypeId place_type = decay(resolve_expr(*n.place));
 
                         if (place_type == BaseTypes::Error)
                             return;
@@ -523,6 +557,9 @@ namespace foo::resolving
 
             bool is_lvalue(const ast::Expr& expr) const
             {
+                if (is_ref_typed(expr))
+                    return true;
+
                 return std::visit(overload{
                     [&](const ast::Name&)
                     {
@@ -603,7 +640,7 @@ namespace foo::resolving
                     const TypeId type = resolve_expr(*element, element_type);
 
                     if (element_type == EmptyType)
-                        element_type = type;
+                        element_type = stored_type(*element, type);
                     else
                         expect_assignable(element_type, type, element->span);
                 }
@@ -642,7 +679,7 @@ namespace foo::resolving
                     if (!hints.empty() && !assignable(hints[i], type))
                         fits = false;
 
-                    actual.push_back(type);
+                    actual.push_back(stored_type(*tuple.elements[i], type));
                 }
 
                 return make_einfo(fits ? expected : types().tuple_of(std::move(actual)));
@@ -650,7 +687,7 @@ namespace foo::resolving
 
             ExprInfo resolve_as(const ast::As& as, const SourceSpan& span)
             {
-                const TypeId source = resolve_expr(*as.expr);
+                const TypeId source = decay(resolve_expr(*as.expr));
                 const TypeId target = resolve_type(as.type);
 
                 if (source == BaseTypes::Error || target == BaseTypes::Error)
@@ -869,10 +906,23 @@ namespace foo::resolving
 
             ExprInfo resolve_unary(const ast::Unary& unary, const SourceSpan& span)
             {
-                const TypeId type = resolve_expr(*unary.operant);
+                const TypeId raw = resolve_expr(*unary.operant);
 
-                if (type == BaseTypes::Error)
+                if (raw == BaseTypes::Error)
                     return make_einfo(BaseTypes::Error);
+
+                if (unary.op == ast::UnaryOp::Ref)
+                {
+                    if (raw == BaseTypes::Void)
+                    {
+                        error(span, "cannot take a reference to 'void'");
+                        return make_einfo(BaseTypes::Error);
+                    }
+
+                    return make_einfo(types().kind(raw) == TypeKind::Ref ? raw : types().ref_of(raw));
+                }
+
+                const TypeId type = decay(raw);
 
                 if (unary.op == ast::UnaryOp::Neg && is_numeric(type))
                     return make_einfo(type);
@@ -894,8 +944,11 @@ namespace foo::resolving
                 if (binary.op == Op::Assign)
                     return resolve_assign(binary);
 
-                const TypeId lhs = resolve_expr(*binary.lhs);
-                const TypeId rhs = resolve_expr(*binary.rhs);
+                if (binary.op == Op::Rebind)
+                    return resolve_rebind(binary);
+
+                const TypeId lhs = decay(resolve_expr(*binary.lhs));
+                const TypeId rhs = decay(resolve_expr(*binary.rhs));
 
                 if (lhs == BaseTypes::Error || rhs == BaseTypes::Error)
                     return make_einfo(BaseTypes::Error);
@@ -954,6 +1007,7 @@ namespace foo::resolving
                             ? make_einfo(types().range_of(BaseTypes::Int)) : operator_error(span, lhs, rhs);
 
                     case Op::Assign:
+                    case Op::Rebind:
                         break;
                 }
 
@@ -963,19 +1017,53 @@ namespace foo::resolving
             ExprInfo resolve_assign(const ast::Binary& assign)
             {
                 const TypeId target_type = resolve_expr(*assign.lhs);
-                const TypeId value_type = resolve_expr(*assign.rhs, target_type);
+                const TypeId written_type = decay(target_type);
+                const TypeId rhs_type = resolve_expr(*assign.rhs, written_type);
 
                 if (target_type != BaseTypes::Error && !is_lvalue(*assign.lhs))
                     error(assign.lhs->span, "the left side of '=' is not an lvalue");
                 else
-                    expect_assignable(target_type, value_type, assign.rhs->span);
+                    expect_assignable(written_type, rhs_type, assign.rhs->span);
+
+                return make_einfo(BaseTypes::Void);
+            }
+
+            ExprInfo resolve_rebind(const ast::Binary& rebind)
+            {
+                const TypeId target_type = resolve_expr(*rebind.lhs);
+                const TypeId source_type = resolve_expr(*rebind.rhs);
+
+                if (target_type == BaseTypes::Error || source_type == BaseTypes::Error)
+                    return make_einfo(BaseTypes::Error);
+
+                const bool stored = std::holds_alternative<ast::Name>(rebind.lhs->kind)
+                    || std::holds_alternative<ast::Member>(rebind.lhs->kind)
+                    || std::holds_alternative<ast::Index>(rebind.lhs->kind);
+
+                if (types().kind(target_type) != TypeKind::Ref || !stored || !is_lvalue(*rebind.lhs))
+                {
+                    error(rebind.lhs->span, "'&=' needs a reference variable, field or element on the left, found '"
+                        + type_name(target_type) + "'");
+                    return make_einfo(BaseTypes::Error);
+                }
+
+                if (source_type == BaseTypes::Void)
+                {
+                    error(rebind.rhs->span, "cannot take a reference to 'void'");
+                    return make_einfo(BaseTypes::Error);
+                }
+
+                const TypeId wanted = types().kind(source_type) == TypeKind::Ref ? source_type : types().ref_of(source_type);
+
+                if (wanted != target_type)
+                    error(rebind.rhs->span, "cannot rebind '" + type_name(target_type) + "' to '" + type_name(wanted) + "'");
 
                 return make_einfo(BaseTypes::Void);
             }
 
             ExprInfo resolve_index(const ast::Index& index, const SourceSpan& span)
             {
-                const TypeId target_type = resolve_expr(*index.target);
+                const TypeId target_type = decay(resolve_expr(*index.target));
                 const TypeId index_type = resolve_expr(*index.indexer);
 
                 if (target_type == BaseTypes::Error)
@@ -1023,7 +1111,7 @@ namespace foo::resolving
 
             ExprInfo resolve_member(const ast::Member& member, const SourceSpan& span)
             {
-                const TypeId target_type = resolve_expr(*member.target);
+                const TypeId target_type = decay(resolve_expr(*member.target));
 
                 if (target_type == BaseTypes::Error)
                     return make_einfo(BaseTypes::Error);
@@ -1194,16 +1282,16 @@ namespace foo::resolving
 
                 const auto variable = find_variable(name.path[0]);
 
-                if (!variable || !is_function_type(variable->type))
+                if (!variable || !is_function_type(decay(variable->type)))
                     return std::nullopt;
 
                 _out.exprs[&expr] = make_einfo(variable->type, variable->ref, variable->index);
-                return closure_callee(variable->type);
+                return closure_callee(decay(variable->type));
             }
 
             std::optional<Callee> resolve_function_value(const ast::Expr& expr)
             {
-                const TypeId type = resolve_expr(expr);
+                const TypeId type = decay(resolve_expr(expr));
 
                 if (type == BaseTypes::Error)
                     return std::nullopt;
@@ -1245,7 +1333,7 @@ namespace foo::resolving
             std::optional<Callee> resolve_method_callee(const ast::Expr& expr, const ast::Member& member)
             {
                 const SourceSpan& span = expr.span;
-                const TypeId receiver_type = resolve_expr(*member.target);
+                const TypeId receiver_type = decay(resolve_expr(*member.target));
 
                 if (receiver_type == BaseTypes::Error)
                     return std::nullopt;

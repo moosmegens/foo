@@ -91,6 +91,11 @@ namespace foo
         Rc<std::vector<ValueRef>> captured;
     };
 
+    struct Ref
+    {
+        ValueRef target;
+    };
+
     struct Native
     {
         virtual ~Native() = default;
@@ -105,27 +110,15 @@ namespace foo
     struct Value
     {
         using Storage = std::variant<
-            std::monostate,
-            bool,
-            int64_t,
-            double,
-            std::string,
-            Range,
-            Array,
-            Tuple,
-            Map,
-            Set,
-            Struct,
-            EnumValue,
-            Boxed,
-            Rc<Native>,
-            Closure,
-            Cell
+            std::monostate, bool, int64_t, double, std::string,
+            Range, Array, Tuple, Map, Set, Struct, EnumValue, Boxed, Rc<Native>, Closure, Cell,
+            Ref
         >;
 
         explicit Value(Storage s) : v(std::move(s)) {}
 
         Storage v;
+        bool tracked = false;
     };
 
     bool is_container(const Value::Storage& s);

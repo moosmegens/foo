@@ -1,15 +1,18 @@
-fn a(a: []int)
-{
-    println(a)
-}
-
 fn b(a: &int)
 {
-
+    a = 10
 }
 
-fn main()
+fn c() -> &int
 {
-    println("hello world")
-    a([1,2,3])
+    return &-10
+}
+
+fn main() -> int
+{
+    var a = 200
+    var b = &a
+    b &= 0
+
+    return a
 }

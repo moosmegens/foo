@@ -541,7 +541,6 @@ namespace foo
 
                 if (!at_boundary() && !is_statement_start())
                 {
-                    ret.reffed = !at_ref_lambda() && accept("ref");
                     ret.value = parse_expr();
                 }
 
@@ -576,12 +575,12 @@ namespace foo
 
             ast::ForIn parse_for()
             {
-                const bool reffed = accept("ref");
+                //const bool reffed = accept("ref");
                 std::string name = ident("loop variable name");
                 expect("in");
                 ast::ExprPtr iterable = parse_expr();
 
-                return {std::move(name), reffed, std::move(iterable), parse_stmt()};
+                return {std::move(name), std::move(iterable), parse_stmt()};
             }
 
             ast::Check parse_check()
@@ -589,7 +588,6 @@ namespace foo
                 ast::Check check{};
                 check.expr = parse_expr();
                 expect("=>");
-                check.reffed = accept("ref");
                 check.variable_name = ident("variable name");
                 check.good_branch = parse_stmt();
 
@@ -802,7 +800,6 @@ namespace foo
                 const size_t start = begin();
 
                 ast::Lambda lambda;
-                lambda.reffed = reffed;
 
                 if (!accept("||")) // `||` means no params
                 {
@@ -834,7 +831,7 @@ namespace foo
                     const SourceSpan span = value->span;
 
                     lambda.body.statements.push_back(
-                        std::make_unique<ast::Stmt>(ast::Return{std::move(value), false}, span));
+                        std::make_unique<ast::Stmt>(ast::Return{std::move(value)}, span));
                 }
 
                 return node<ast::Expr>(std::move(lambda), start);

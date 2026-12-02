@@ -16,6 +16,8 @@ namespace foo::resolving
     bool has_default(const ResolveOutput& out, TypeId type);
 
     bool contains_infer(const TypeTable& types, TypeId type);
+    
+    bool assignable_decayed(const ResolveOutput& out, TypeId to, TypeId from);
 
     std::optional<TypeId> fill_holes(TypeTable& types, TypeId pattern, TypeId actual);
 }
