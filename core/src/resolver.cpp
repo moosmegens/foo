@@ -167,17 +167,20 @@ namespace foo
                 return "range<" + type_name(types.element(type), output) + ">";
 
             case TypeKind::Array:
-                return "array<" + type_name(types.element(type), output) + ">";
+                return "[]" + type_name(types.element(type), output);
 
             case TypeKind::Optional:
-                return "optional<" + type_name(types.element(type), output) + ">";
+                return "?" + type_name(types.element(type), output);
 
             case TypeKind::Map:
-                return "map<" + type_name(types.key(type), output)
-                    + ", " + type_name(types.value(type), output) + ">";
+                return "[" + type_name(types.key(type), output)
+                    + ", " + type_name(types.value(type), output) + "]";
 
             case TypeKind::Set:
-                return "set<" + type_name(types.element(type), output) + ">";
+                return "[" + type_name(types.element(type), output) + "]";
+
+            case TypeKind::Ref:
+                return "&" + type_name(types.element(type), output);
 
             case TypeKind::Interface:
             {

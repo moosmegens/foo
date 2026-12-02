@@ -130,16 +130,19 @@ namespace foo
                 { return join(n.path, "::"); },
 
             [](const ArrayType& n)
-                { return element_string(n.element_type) + "[]"; },
+                { return "[]" + to_string(n.element_type); },
 
             [](const MapType& n)
                 { return std::format("[{}, {}]", to_string(n.key_type), to_string(n.value_type)); },
 
             [](const OptionalType& n)
-                { return std::format("{}?", element_string(n.element_type)); },
+                { return "?" + to_string(n.element_type); },
 
             [](const SetType& n)
                 { return std::format("[{}]", to_string(n.element_type)); },
+
+            [](const RefType& n)
+                { return "&" + to_string(n.element_type); },
 
             [](const TupleType& n)
                 {

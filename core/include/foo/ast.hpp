@@ -123,7 +123,17 @@ namespace foo::ast
         }
     };
 
-    using TypeExprKind = std::variant<NamedType, ArrayType, MapType, SetType, OptionalType, TupleType, VariantType, FnType>;
+    struct RefType
+    {
+        TypeExprPtr element_type;
+
+        bool operator==(const RefType& other) const
+        {
+            return ptr_equal(element_type, other.element_type);
+        }
+    };
+
+    using TypeExprKind = std::variant<NamedType, ArrayType, MapType, SetType, OptionalType, TupleType, VariantType, FnType, RefType>;
 
     struct TypeExpr
     {
@@ -144,7 +154,7 @@ namespace foo::ast
 
     enum class UnaryOp
     {
-        Neg, Not, Copy
+        Neg, Not, Copy, Ref
     };
 
     enum class BinaryOp
@@ -153,7 +163,7 @@ namespace foo::ast
         Eq, NotEq, Less, LessEq, Greater, GreaterEq, Identical, NotIdentical,
         And, Or,
         Range, RangeInclusive,
-        Assign
+        Assign, Rebind
     };
 
 

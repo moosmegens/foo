@@ -314,35 +314,36 @@ namespace foo
             ast::TypeExprPtr parse_type()
             {
                 const size_t start = begin();
-                ast::TypeExprPtr type = parse_type_base();
 
-                bool optional = false;
-
-                while (true)
+                if (at("&") || at("&&"))
                 {
-                    const Tok tok = peek();
+                    const bool twice = at("&&");
+                    bump();
 
-                    if (accept("["))
-                    {
-                        expect("]");
-                        type = node<ast::TypeExpr>(ast::ArrayType{std::move(type)}, start);
-                        optional = false;
-                    }
-                    else if (accept("?"))
-                    {
-                        if (optional)
-                            error_at(tok.span(), "you can't have an optional of an optional");
-                        else
-                        {
-                            type = node<ast::TypeExpr>(ast::OptionalType{std::move(type)}, start);
-                            optional = true;
-                        }
-                    }
-                    else
-                    {
-                        return type;
-                    }
+                    ast::TypeExprPtr element = parse_type();
+
+                    if (twice)
+                        element = node<ast::TypeExpr>(ast::RefType{std::move(element)}, start);
+
+                    return node<ast::TypeExpr>(ast::RefType{std::move(element)}, start);
                 }
+
+                if (accept("?"))
+                {
+                    ast::TypeExprPtr element = parse_type();
+                    return node<ast::TypeExpr>(ast::OptionalType{std::move(element)}, start);
+                }
+
+                if (at("[") && peek(1).text == "]")
+                {
+                    bump();
+                    bump();
+
+                    ast::TypeExprPtr element = parse_type();
+                    return node<ast::TypeExpr>(ast::ArrayType{std::move(element)}, start);
+                }
+
+                return parse_type_base();
             }
 
             ast::TypeExprPtr parse_type_base()

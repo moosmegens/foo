@@ -117,7 +117,7 @@ void main2()
 
     {
         foo::scoped_timer t("collecting");
-        r = foo::collect(foo_root() / "data", "a");
+        r = foo::collect(foo_root() / "data", "b");
         for (const auto& err : r.errors)
         {
             if (err.file_id < 0)

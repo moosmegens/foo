@@ -146,7 +146,28 @@ namespace foo::resolving
                 }
 
                 return types.function_of(std::move(params), f.ret ? resolve(f.ret, site) : BaseTypes::Void);
-            }
+            },
+            [&](const ast::RefType& r) -> TypeId
+            {
+                const TypeId element = resolve(r.element_type, site, ctx);
+
+                if (element == BaseTypes::Error)
+                    return BaseTypes::Error;
+
+                if (element == BaseTypes::Void)
+                {
+                    error(site, type->span, "cannot make a reference to 'void'");
+                    return BaseTypes::Error;
+                }
+
+                if (types.kind(element) == TypeKind::Ref)
+                {
+                    error(site, type->span, "a reference to a reference is not allowed, '" + name_of(element) + "' is already one");
+                    return BaseTypes::Error;
+                }
+
+                return types.ref_of(element);
+            },
         }, type->type);
     }
 

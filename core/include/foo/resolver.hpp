@@ -46,7 +46,7 @@ namespace foo
         // only exists while resolving
         Infer,
 
-        Range, Array, Map, Set, Optional, Struct, Native, Tuple, Variant, Enum, Function, Interface
+        Range, Array, Map, Set, Optional, Struct, Native, Tuple, Variant, Enum, Function, Interface, Ref
     };
 
     constexpr std::array BaseKinds =
@@ -100,6 +100,7 @@ namespace foo
         TypeId native_of(NativeTypeId n)    { return intern(TypeKind::Native, n); }
         TypeId set_of(TypeId n)             { return intern(TypeKind::Set, n); }
         TypeId interface_of(InterfaceId i)  { return intern(TypeKind::Interface, i); }
+        TypeId ref_of(TypeId e)             { return intern(TypeKind::Ref, e); }
 
         TypeId tuple_of(std::vector<TypeId> elements)
         {
